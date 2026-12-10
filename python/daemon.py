@@ -6,7 +6,7 @@ object with id (number), method (string), params (object). Each response is
 either {id, result} or {id, error: {code, message}}.
 
 Startup emits a single {type: "ready", version, cua_available, cua_version,
-cua_import_error} event.
+cua_import_error, python_version} event.
 
 This daemon depends on the cua Python package for sandbox/agent control
 when in use. When cua is missing the daemon still starts and reports the
@@ -406,6 +406,7 @@ class Daemon:
 				"cuaAvailable": _CUA_AVAILABLE,
 				"cuaVersion": _CUA_VERSION,
 				"cuaImportError": _CUA_IMPORT_ERROR,
+				"pythonVersion": "%d.%d.%d" % sys.version_info[:3],
 			}
 		)
 		loop = asyncio.get_running_loop()

@@ -1,7 +1,11 @@
 export class CuaDaemonExitError extends Error {
-	constructor(message: string) {
+	/** The daemon process's exit code; null when a signal ended it. */
+	readonly exitCode: number | null;
+
+	constructor(message: string, exitCode: number | null = null) {
 		super(message);
 		this.name = "CuaDaemonExitError";
+		this.exitCode = exitCode;
 	}
 }
 

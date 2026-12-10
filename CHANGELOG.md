@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The publish workflow skips the npm publish step with a notice when the `NODE_AUTH_TOKEN` secret is not configured, so release runs stay green.
 - CI and the development docs use Bun 1.4.4 (was 1.4.2).
 
+### Fixed
+
+- A daemon that cannot start now says how to fix it: a `python.executable` that is not found (`ENOENT`), or that hits the Windows Store app alias (exit `9009`), names the setting and the supported Python 3.12 / 3.13. When `cua` cannot be imported, the warning tells an unsupported interpreter apart from `cua` missing in a supported one and gives that interpreter's own `-m pip install --upgrade cua` command. The daemon reports its Python version in the ready event for this. ([#30](https://github.com/code-yeongyu/pi-cua-integration/issues/30), reported by @stevenahhh)
+
 ## [0.2.0] - 2026-09-24
 
 ### Changed
