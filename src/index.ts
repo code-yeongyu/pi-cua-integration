@@ -4,6 +4,7 @@ import { type CuaClient, createCuaClient } from "./cua/client.js";
 import { type DaemonHandle, startDaemon } from "./cua/daemon.js";
 import { errorMessage } from "./cua/errors.js";
 import { PYTHON_DAEMON_SCRIPT } from "./cua/paths.js";
+import { describeMissingCua, describeStartFailure } from "./cua/setup-diagnostics.js";
 import type { ExtensionAPI } from "./pi/index.js";
 import { SandboxManager } from "./sandbox/manager.js";
 import { resolveMode } from "./sandbox/mode.js";
@@ -49,6 +50,7 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 			ctx.ui.notify(`[pi-cua] ${warning}`, "warning");
 		}
 
+		const interpreter = { executable: loaded.resolved.python.executable, platform: process.platform };
 		let daemon: DaemonHandle;
 		try {
 			daemon = await startDaemon({
@@ -65,8 +67,9 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 				},
 			});
 		} catch (error) {
+			const fix = describeStartFailure(error, interpreter);
 			ctx.ui.notify(
-				`[pi-cua] Failed to start Python daemon: ${errorMessage(error)}. Extension disabled for this session.`,
+				`[pi-cua] Failed to start Python daemon: ${errorMessage(error)}.${fix === undefined ? "" : ` ${fix}`} Extension disabled for this session.`,
 				"error",
 			);
 			return;
@@ -74,7 +77,7 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 
 		if (!daemon.ready.cuaAvailable) {
 			ctx.ui.notify(
-				`[pi-cua] Cua Python package is not installed (${daemon.ready.cuaImportError ?? "import failed"}). Install with: pip install cua`,
+				`[pi-cua] Cua Python package is not available (${daemon.ready.cuaImportError ?? "import failed"}). ${describeMissingCua(interpreter, daemon.ready.pythonVersion)}`,
 				"warning",
 			);
 		}

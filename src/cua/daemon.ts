@@ -77,7 +77,7 @@ export async function startDaemon(options: DaemonStartOptions): Promise<DaemonHa
 		exited = true;
 		const stderr = stderrChunks.join("").trim();
 		const detail = stderr.length > 0 ? `: ${stderr}` : "";
-		exitReason = new CuaDaemonExitError(`cua python daemon exited (code=${code}, signal=${signal})${detail}`);
+		exitReason = new CuaDaemonExitError(`cua python daemon exited (code=${code}, signal=${signal})${detail}`, code);
 		failPending(exitReason);
 		emitter.emit("exit", { code, signal, stderr });
 	});
