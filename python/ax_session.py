@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from . import ax_tree
+from . import ax_tree, ax_walk
 from .ax_api import Api, AxCallError, Scope
 from .ax_tree import ElementError
 from .screen_geometry import Geometry
@@ -28,7 +28,7 @@ class TreeRequest:
 	app: str | None
 	query: str | None
 	since: int | None
-	limits: ax_tree.Limits
+	limits: ax_walk.Limits
 
 	@classmethod
 	def parse(cls, params: Mapping[str, Any]) -> TreeRequest:
@@ -39,7 +39,7 @@ class TreeRequest:
 			app=text_param(params.get("app")),
 			query=text_param(params.get("query")),
 			since=None if since is None else int(since),
-			limits=ax_tree.Limits() if max_nodes is None else ax_tree.Limits(nodes=int(max_nodes)),
+			limits=ax_walk.Limits() if max_nodes is None else ax_walk.Limits(nodes=int(max_nodes)),
 		)
 
 
@@ -98,12 +98,12 @@ class AxSession:
 		self.app = request.app
 		return self.answer(snapshot, since=request.since, query=request.query)
 
-	def read(self, app: str | None, geometry: Geometry | None, limits: ax_tree.Limits = ax_tree.Limits()) -> Snapshot:
+	def read(self, app: str | None, geometry: Geometry | None, limits: ax_walk.Limits = ax_walk.Limits()) -> Snapshot:
 		"""Read the app's window now (the frontmost app's when None) and give its elements ids."""
 		api = self.api
 		with api.pool():
 			scope = api.scope(app)
-			walk = ax_tree.walk(api, scope.roots, limits, self._now, scope.focus)
+			walk = ax_walk.walk(api, scope.roots, limits, self._now, scope.focus)
 		nodes = self._publish(walk.nodes)
 		place = _placer(geometry)
 		lines = {element_id: ax_tree.line(node, element_id, place) for element_id, node in nodes.items()}
@@ -153,7 +153,7 @@ class AxSession:
 
 	def _find(self, api: Api, selector: ax_tree.Selector, app: str | None) -> list[ax_tree.Node]:
 		scope = api.scope(app)
-		walk = ax_tree.walk(api, scope.roots, ax_tree.Limits(), self._now, scope.focus)
+		walk = ax_walk.walk(api, scope.roots, ax_walk.Limits(), self._now, scope.focus)
 		return [node for node in walk.nodes if selector.matches(node)]
 
 	def _publish(self, nodes: tuple[ax_tree.Node, ...]) -> dict[str, ax_tree.Node]:
@@ -209,6 +209,15 @@ class AxSession:
 
 def text_param(value: Any) -> str | None:
 	return value if isinstance(value, str) and value.strip() else None
+
+
+def element_target(params: Mapping[str, Any]) -> str | ax_tree.Selector:
+	"""The element a step names: an id from the latest tree, or a name and/or role resolved when the step runs."""
+	element_id = text_param(params.get("id"))
+	selector = ax_tree.Selector(name=text_param(params.get("name")), role=text_param(params.get("role")))
+	if (element_id is None) == (selector == ax_tree.Selector()):
+		raise ValueError("Name the element either by id or by name and/or role.")
+	return element_id or selector
 
 
 def _changes(

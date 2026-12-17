@@ -14,10 +14,16 @@ const value = Type.Optional(
 const gone = Type.Optional(Type.Boolean({ description: "Look for no element matching instead." }));
 
 export const AxActionParam = Type.Union(
-	[Type.Literal("press"), Type.Literal("set_value"), Type.Literal("focus"), Type.Literal("show_menu")],
+	[
+		Type.Literal("press"),
+		Type.Literal("set_value"),
+		Type.Literal("focus"),
+		Type.Literal("show_menu"),
+		Type.Literal("select"),
+	],
 	{
 		description:
-			"press: a button, checkbox, radio button or menu item. set_value: text for a field, the title of the pop-up or menu item to pick, on or off for a checkbox, a number for a slider. focus: give it the keyboard focus. show_menu: open its context menu.",
+			"press: a button, checkbox, radio button or menu item. set_value: text for a field, the title of the pop-up or menu item to pick, on or off for a checkbox, a number for a slider; on a table row, the text of its editable cell. focus: give it the keyboard focus (a row: its editable cell). show_menu: open its context menu. select: make a table or outline row the selected one, as a click on it would.",
 	},
 );
 

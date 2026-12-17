@@ -21,14 +21,20 @@ settle = daemon.screen_settle
 events = []
 
 class El:
-	def __init__(self, role, *children, on_press=None, on_cancel=None, **attributes):
+	def __init__(self, role, *children, on_press=None, on_cancel=None, on_set=None, **attributes):
 		self.attributes = {"AXRole": role, **attributes}
 		self.children = list(children)
 		self.on_press = on_press
 		self.on_cancel = on_cancel
+		self.on_set = on_set
+		for child in children:
+			child.attributes["AXParent"] = self
 
 	def label(self):
-		return self.attributes.get("AXTitle") or self.attributes["AXRole"]
+		return self.attributes.get("AXTitle") or self.attributes.get("AXDescription") or self.attributes["AXRole"]
+
+def shown(value):
+	return [item.label() for item in value] if isinstance(value, list) else value
 
 class FakeAx:
 	def __init__(self, window, focus=None):
@@ -62,8 +68,10 @@ class FakeAx:
 			handler()
 
 	def set(self, element, attribute, value):
-		events.append(["set", element.label(), attribute, value])
+		events.append(["set", element.label(), attribute, shown(value)])
 		element.attributes[attribute] = value
+		if element.on_set is not None:
+			element.on_set(attribute, value)
 
 class FakeHost:
 	def __init__(self):
@@ -147,6 +155,39 @@ group = El("AXGroup", label, field, remember, priority, info, apply, AXPosition=
 apply.on_press = lambda: group.children.append(saved)
 window = El("AXWindow", group, AXTitle="Settings", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
 ax = FakeAx(window, focus=field)
+test_daemon = host_daemon(ax)
+localhost = {"target_kind": "localhost"}
+`;
+
+/**
+ * A BenchLab-style task list: a one-column table of five 36-point rows in a scroll area, a Done button and a Status
+ * text. Rows start at y=200, so row n (from 0) has its centre at pixel (130, 109 + 18n).
+ */
+export const TASKS = `${AX_FAKES}
+class FakeList:
+	def __init__(self, names, shown=None):
+		self.names = list(names)
+		self.rows = [
+			El("AXRow", El("AXCell", El("AXStaticText", AXValue=name)), AXIndex=index,
+				AXPosition=(60.0, 200.0 + 36.0 * index), AXSize=(400.0, 36.0))
+			for index, name in enumerate(self.names)
+		]
+		visible = self.rows if shown is None else self.rows[:shown]
+		self.table = El("AXTable", *self.rows, AXDescription="Task list", AXRows=list(self.rows),
+			AXVisibleRows=list(visible), AXPosition=(60.0, 200.0), AXSize=(400.0, 180.0), on_set=self.selected)
+
+	def selected(self, attribute, value):
+		if attribute == "AXSelectedRows":
+			for row in self.rows:
+				row.attributes["AXSelected"] = row in value
+
+tasks = FakeList(["Send invites", "Print slides", "Update roster", "Order lunch", "Test projector"])
+status = El("AXStaticText", AXDescription="Status", AXValue="", AXPosition=(180.0, 405.0), AXSize=(200.0, 20.0))
+done = El("AXButton", AXTitle="Done", AXPosition=(60.0, 400.0), AXSize=(100.0, 30.0),
+	on_press=lambda: status.attributes.update(AXValue="Done"))
+scroll = El("AXScrollArea", tasks.table, AXPosition=(60.0, 200.0), AXSize=(420.0, 250.0))
+window = El("AXWindow", scroll, done, status, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+ax = FakeAx(window, focus=tasks.table)
 test_daemon = host_daemon(ax)
 localhost = {"target_kind": "localhost"}
 `;

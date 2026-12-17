@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FORM } from "./ax-fakes.js";
+import { AX_FAKES, FORM, TASKS } from "./ax-fakes.js";
 import { runPythonSnippet } from "./python-snippet.js";
 
 const ACT = `${FORM}
@@ -113,6 +113,55 @@ run(test_daemon.handle_ui_tree(localhost))
 			);
 			// then
 			expect(result).toEqual({ events, ok, tree });
+		},
+	);
+
+	it("#given a table row that is not selected #when it is selected by id #then the table's selected rows become that row and the tree shows it selected", async () => {
+		// given
+		const source = `${TASKS}
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [{"do": "ax_act", "id": "e3", "action": "select"}]}))
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"events": events, "step": result["steps"][0], "tree": elements(result["tree"])}))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			events: [["set", "Task list", "AXSelectedRows", ["AXRow"]]],
+			step: { ok: true, ms: 0, detail: 'Selected AXRow #2 "Print slides".' },
+			tree: ['~ [e3] AXRow #2 "Print slides" @130,127 200x18 [select] selected'],
+		});
+	});
+
+	it.each([
+		{
+			cell: 'El("AXTextField", AXValue="Draft")',
+			ok: [true],
+			events: [
+				["set", "AXTextField", "AXFocused", true],
+				["set", "AXTextField", "AXValue", "Final"],
+			],
+		},
+		{ cell: 'El("AXStaticText", AXValue="Draft")', ok: [false], events: [] },
+	])(
+		"#given a row whose cell holds $cell #when set_value runs on the row #then the row's editable cell takes the value, and a row without one is refused",
+		async ({ cell, ok, events }) => {
+			// given
+			const source = `${AX_FAKES}
+row = El("AXRow", El("AXCell", ${cell}), AXIndex=0, AXPosition=(0.0, 0.0), AXSize=(200.0, 20.0))
+table = El("AXTable", row, AXDescription="Notes", AXRows=[row], AXVisibleRows=[row], AXPosition=(0.0, 0.0), AXSize=(200.0, 100.0))
+test_daemon = host_daemon(FakeAx(El("AXWindow", table, AXTitle="Notes")))
+run(test_daemon.handle_ui_tree({"target_kind": "localhost"}))
+step = {"do": "ax_act", "id": "e2", "action": "set_value", "value": "Final"}
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [step]}))
+`;
+			// when
+			const result = await runPythonSnippet(
+				`${source}print(json.dumps({"ok": [step["ok"] for step in result["steps"]], "events": events}))\n`,
+			);
+			// then
+			expect(result).toEqual({ ok, events });
 		},
 	);
 

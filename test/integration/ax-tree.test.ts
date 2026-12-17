@@ -3,7 +3,7 @@ import { once } from "node:events";
 
 import { describe, expect, it } from "vitest";
 
-import { AX_FAKES, FORM } from "./ax-fakes.js";
+import { AX_FAKES, FORM, TASKS } from "./ax-fakes.js";
 import { daemonPath, pythonExecutable, runPythonSnippet } from "./python-snippet.js";
 
 describe("accessibility tree snapshots", () => {
@@ -82,6 +82,51 @@ test_daemon = host_daemon(FakeAx(El("AXWindow", *texts, AXTitle="List")))
 		);
 		// then
 		expect(result).toEqual(['[e1] AXStaticText "Row 0" @20,5 40x10', '[e2] AXStaticText "Row 1" @20,15 40x10']);
+	});
+
+	it("#given a focused table of five rows #when the tree is read #then each row is one line with its place, its cell's text, its centre and a select action, and the cell texts are not repeated", async () => {
+		// given
+		const source = `${TASKS}
+print(json.dumps(elements(run(test_daemon.handle_ui_tree(localhost)))))
+`;
+		// when
+		const lines = await runPythonSnippet(source);
+		// then
+		expect(lines).toEqual([
+			'[e1] AXTable "Task list" @130,145 200x90 focused',
+			'[e2] AXRow #1 "Send invites" @130,109 200x18 [select]',
+			'[e3] AXRow #2 "Print slides" @130,127 200x18 [select]',
+			'[e4] AXRow #3 "Update roster" @130,145 200x18 [select]',
+			'[e5] AXRow #4 "Order lunch" @130,163 200x18 [select]',
+			'[e6] AXRow #5 "Test projector" @130,181 200x18 [select]',
+			'[e7] AXButton "Done" @55,207 50x15 [press]',
+			'[e8] AXStaticText "Status" @140,207 100x10',
+		]);
+	});
+
+	it("#given a crowded window whose focused table shows three of its five rows #when the tree is read within 6 elements #then the table and its rows on screen are read before the rest and the rows scrolled away are not", async () => {
+		// given
+		const source = `${TASKS}
+crowd = El("AXGroup", *[El("AXButton", AXTitle=f"Tool {n}", AXPosition=(600.0, 20.0 * n), AXSize=(40.0, 16.0)) for n in range(40)])
+tasks = FakeList(["Send invites", "Print slides", "Update roster", "Order lunch", "Test projector"], shown=3)
+scroll = El("AXScrollArea", tasks.table, AXPosition=(60.0, 200.0), AXSize=(420.0, 108.0))
+test_daemon = host_daemon(FakeAx(El("AXWindow", crowd, scroll, AXTitle="BenchLab"), focus=tasks.table))
+result = run(test_daemon.handle_ui_tree({**localhost, "max_nodes": 6}))
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps([elements(result), "6-element limit" in result["text"]]))\n`,
+		);
+		// then
+		expect(result).toEqual([
+			[
+				'[e1] AXTable "Task list" @130,145 200x90 focused',
+				'[e2] AXRow #1 "Send invites" @130,109 200x18 [select]',
+				'[e3] AXRow #2 "Print slides" @130,127 200x18 [select]',
+				'[e4] AXRow #3 "Update roster" @130,145 200x18 [select]',
+			],
+			true,
+		]);
 	});
 
 	it("#given a sandbox target or a host other than macOS #when the tree is asked for #then accessibility is reported unavailable", async () => {

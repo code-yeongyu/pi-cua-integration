@@ -2,7 +2,7 @@ import type { Modifier, Point } from "./client.js";
 import { unreachable } from "./errors.js";
 
 export type MouseButton = "left" | "right" | "middle";
-export type AxAction = "press" | "set_value" | "focus" | "show_menu";
+export type AxAction = "press" | "set_value" | "focus" | "show_menu" | "select";
 
 /** The daemon's wait when a wait_for step names none; only used to budget the call. */
 const WAIT_DEFAULT_MS = 3_000;

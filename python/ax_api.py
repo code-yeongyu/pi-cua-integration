@@ -31,6 +31,7 @@ ATTRIBUTES: Final = (
 	"AXSize",
 	"AXChildren",
 	"AXTitleUIElement",
+	"AXIndex",
 )
 _APP_ATTRIBUTES: Final = ("AXTitle", "AXFocusedWindow", "AXMainWindow", "AXWindows", "AXChildren", "AXFocusedUIElement")
 _REASONS: Final = {

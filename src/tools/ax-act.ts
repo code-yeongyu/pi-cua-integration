@@ -32,7 +32,7 @@ export function createAxActTool(manager: SandboxManager, client: CuaClient, guar
 		name: "cua_ax_act",
 		label: "Cua: accessibility action",
 		description:
-			"Act on an element from the latest cua_ui_tree by its id through the macOS accessibility API instead of the pointer and keyboard: press it, set_value (type into a text field, pick a pop-up or menu item by its title, turn a checkbox on or off, move a slider), focus it, or show_menu. Works on background windows without moving the pointer or taking the focus. The element must still have the role and name the tree listed. Returns what changed in the tree since; screenshot: true adds a screenshot.",
+			"Act on an element from the latest cua_ui_tree by its id through the macOS accessibility API instead of the pointer and keyboard: press it, set_value (type into a text field, pick a pop-up or menu item by its title, turn a checkbox on or off, move a slider), focus it, show_menu, or select a table or outline row as a click would. On a row, focus and set_value act on its editable cell. Works on background windows without moving the pointer or taking the focus. The element must still have the role and name the tree listed. Returns what changed in the tree since; screenshot: true adds a screenshot.",
 		parameters: AxActParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

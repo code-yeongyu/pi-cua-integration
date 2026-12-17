@@ -1,7 +1,7 @@
-"""A window's accessibility tree, compactly: one line per control or text a model can act on or read.
+"""A window's accessibility elements as lines: one per control or text a model can act on or read.
 
-The walk reads each element's attributes in one batched message, breadth first from the window, within a
-node, depth, per-container and time budget, so a huge list or a slow app cannot stall a snapshot.
+An element is read in one batched message. A table or outline row is named by the first text of each of its cells
+and shows its place in the list, #1 at the top; ax_walk.py decides which elements a snapshot reads.
 """
 
 from __future__ import annotations
@@ -32,11 +32,21 @@ VALUE_ROLES: Final = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSl
 MENU_ROLES: Final = frozenset({"AXPopUpButton", "AXMenuButton", "AXComboBox"})
 TOGGLE_ROLES: Final = frozenset({"AXCheckBox", "AXRadioButton"})
 TEXT_ROLES: Final = frozenset({"AXStaticText", "AXHeading"})
+FIELD_ROLES: Final = frozenset({"AXTextField", "AXTextArea", "AXComboBox"})
+ROW_ROLES: Final = frozenset({"AXRow"})
+LIST_ROLES: Final = frozenset({"AXTable", "AXOutline", "AXList"})
 # Containers worth a line of their own: where a dialog, menu or list sits.
-CONTEXT_ROLES: Final = frozenset({"AXSheet", "AXPopover", "AXMenu", "AXList", "AXTable", "AXOutline"})
+CONTEXT_ROLES: Final = frozenset({"AXSheet", "AXPopover", "AXMenu"}) | LIST_ROLES
 NAMED_ROLES: Final = frozenset({"AXGroup", "AXToolbar", "AXTabGroup", "AXRadioGroup"})
 SHOWN_SUBROLES: Final = frozenset({"AXSearchField", "AXSecureTextField", "AXSwitch", "AXToggle"})
 TEXT_LIMIT: Final = 80
+# A row's name is the first text in each of its first cells, looked for this many levels into a cell and in at
+# most this many reads per cell, so a row without text cannot stall a snapshot.
+ROW_CELLS: Final = 8
+CELL_DEPTH: Final = 3
+CELL_READS: Final = 6
+_CELL_TEXT_ROLES: Final = TEXT_ROLES | FIELD_ROLES
+_CELL_ATTRIBUTES: Final = ("AXRole", "AXValue", "AXTitle", "AXDescription", "AXChildren")
 
 Frame = tuple[float, float, float, float]
 
@@ -50,18 +60,8 @@ class ElementError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
-class Limits:
-	"""How much of a window one walk reads."""
-
-	nodes: int = 250
-	depth: int = 40
-	children: int = 60
-	seconds: float = 3.0
-
-
-@dataclass(frozen=True, slots=True)
 class Node:
-	"""One element as a line shows it; frame is in target points, value is the shown text of its value."""
+	"""One element as a line shows it: frame in target points, value as shown, and a row's place in its list."""
 
 	element: Any
 	role: str
@@ -72,6 +72,7 @@ class Node:
 	frame: Frame | None
 	flags: tuple[str, ...]
 	path: tuple[int, ...]
+	index: int | None = None
 
 	@property
 	def shown_role(self) -> str:
@@ -79,17 +80,8 @@ class Node:
 
 	@property
 	def actions(self) -> tuple[str, ...]:
-		kinds = (("press", PRESS_ROLES), ("set_value", VALUE_ROLES), ("show_menu", MENU_ROLES))
+		kinds = (("press", PRESS_ROLES), ("set_value", VALUE_ROLES), ("show_menu", MENU_ROLES), ("select", ROW_ROLES))
 		return tuple(action for action, roles in kinds if self.role in roles)
-
-
-@dataclass(frozen=True, slots=True)
-class Walk:
-	"""The listed elements in tree order, how many elements were read, and what the walk left out."""
-
-	nodes: tuple[Node, ...]
-	visited: int
-	notes: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,40 +108,6 @@ class Selector:
 		return " ".join(parts)
 
 
-def walk(reader: Reader, roots: Sequence[Any], limits: Limits, now: Callable[[], float], focus: Any = None) -> Walk:
-	"""Read the elements under roots breadth first within limits, and list those worth a line; focus is flagged."""
-	deadline = now() + limits.seconds
-	queue: deque[tuple[Any, tuple[int, ...]]] = deque((root, (index,)) for index, root in enumerate(roots))
-	nodes: list[Node] = []
-	visited = unreadable = trimmed = 0
-	notes: list[str] = []
-	while queue:
-		if visited >= limits.nodes or now() >= deadline:
-			reason = f"{limits.nodes}-element" if visited >= limits.nodes else f"{limits.seconds:g} s"
-			notes.append(f"stopped at the {reason} limit with {len(queue)} or more elements unread")
-			break
-		element, path = queue.popleft()
-		visited += 1
-		try:
-			values = reader.read(element)
-		except AxCallError:
-			unreadable += 1
-			continue
-		node = to_node(reader, element, values, path, focused=focus is not None and element == focus)
-		if listed(node):
-			nodes.append(node)
-		children = values.get("AXChildren", [])
-		if len(path) < limits.depth:
-			trimmed += max(0, len(children) - limits.children)
-			queue.extend((child, (*path, index)) for index, child in enumerate(children[: limits.children]))
-	if trimmed:
-		notes.append(f"skipped {trimmed} children past the first {limits.children} of long containers")
-	if unreadable:
-		notes.append(f"{unreadable} elements could not be read")
-	nodes.sort(key=lambda node: node.path)
-	return Walk(tuple(nodes), visited, tuple(notes))
-
-
 def describe(reader: Reader, element: Any) -> Node:
 	"""Read one element as a line would show it."""
 	return to_node(reader, element, reader.read(element), ())
@@ -166,16 +124,19 @@ def to_node(
 		("focused", focused),
 		("selected", values.get("AXSelected") is True),
 	)
+	name = _row_name(reader, values) if role in ROW_ROLES else _name(reader, role, values)
+	index = values.get("AXIndex")
 	return Node(
 		element=element,
 		role=role,
 		subrole=subrole,
-		name=_name(reader, role, values),
-		value=_value(role, subrole, values.get("AXValue")),
+		name=name,
+		value=_value(role, subrole, values.get("AXValue"), name),
 		help=_clean(values.get("AXHelp")),
 		frame=None if position is None or size is None else (*position, *size),
 		flags=tuple(flag for flag, on in flags if on),
 		path=path,
+		index=index + 1 if role in ROW_ROLES and isinstance(index, int) else None,
 	)
 
 
@@ -205,7 +166,9 @@ def line(node: Node, element_id: str, place: Callable[[Frame | None], str]) -> s
 
 
 def label(node: Node) -> str:
-	return f"{node.shown_role} {quote(node.name)}" if node.name else node.shown_role
+	"""`AXButton "Apply"`; a row also says its place, `AXRow #2 "Banana"`."""
+	shown = node.shown_role if node.index is None else f"{node.shown_role} #{node.index}"
+	return f"{shown} {quote(node.name)}" if node.name else shown
 
 
 def mentions(node: Node, query: str) -> bool:
@@ -239,8 +202,54 @@ def _name(reader: Reader, role: str, values: dict[str, Any]) -> str:
 	return _clean(values.get("AXPlaceholderValue")) or ("" if identifier.startswith("_NS:") else identifier)
 
 
-def _value(role: str, subrole: str, raw: Any) -> str | None:
-	if raw is None or subrole == "AXSecureTextField" or role in TEXT_ROLES:
+def find_under(
+	reader: Reader, element: Any, wanted: Callable[[dict[str, Any]], bool], reads: int = CELL_READS
+) -> tuple[Any, dict[str, Any]] | None:
+	"""The first element at or under element, breadth first within CELL_DEPTH levels and reads reads, whose values
+	wanted accepts, with those values; None when there is none or the app stops answering."""
+	pending: deque[tuple[Any, int]] = deque([(element, 0)])
+	for _ in range(reads):
+		if not pending:
+			return None
+		current, depth = pending.popleft()
+		try:
+			values = reader.read(current, _CELL_ATTRIBUTES)
+		except AxCallError:
+			return None
+		if wanted(values):
+			return current, values
+		if depth < CELL_DEPTH:
+			pending.extend((child, depth + 1) for child in values.get("AXChildren", [])[:ROW_CELLS])
+	return None
+
+
+def _row_name(reader: Reader, values: dict[str, Any]) -> str:
+	"""A row's title or description, else the first text in each of its first cells, joined by " | "."""
+	own = _clean(values.get("AXTitle")) or _clean(values.get("AXDescription"))
+	if own:
+		return own
+	texts: list[str] = []
+	for cell in values.get("AXChildren", [])[:ROW_CELLS]:
+		found = find_under(reader, cell, _shows_text)
+		if found is not None:
+			texts.append(_text_of(found[1]))
+	return " | ".join(texts)
+
+
+def _shows_text(values: dict[str, Any]) -> bool:
+	return values.get("AXRole") in _CELL_TEXT_ROLES and bool(_text_of(values))
+
+
+def _text_of(values: dict[str, Any]) -> str:
+	return _clean(values.get("AXValue")) or _clean(values.get("AXTitle")) or _clean(values.get("AXDescription"))
+
+
+def _value(role: str, subrole: str, raw: Any, name: str) -> str | None:
+	if role in TEXT_ROLES:
+		# Text is its own name, so only a labelled text ("Status") shows its text as a value.
+		text = _clean(raw)
+		return text if text and text != name else None
+	if raw is None or subrole == "AXSecureTextField":
 		return None
 	if role in TOGGLE_ROLES and isinstance(raw, (int, float)):
 		return {0: "off", 1: "on", 2: "mixed"}.get(int(raw), f"{raw:g}")

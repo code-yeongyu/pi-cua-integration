@@ -1,8 +1,9 @@
-"""Acting on one accessibility element: press it, focus it, open its menu, or give it a value.
+"""Acting on one accessibility element: press it, focus it, open its menu, select it, or give it a value.
 
 set_value works by role: text goes in through the focused field, a pop-up or menu button picks the menu item
 with that title, a checkbox or radio button is pressed only when it is not already in that state, and a slider
-or stepper takes a number. No action moves the pointer or types, so they work on windows in the background.
+or stepper takes a number. A table or outline row is selected the way a click selects it, and focus and set_value
+on a row act on its editable cell. No action moves the pointer or types, so they work on windows in the background.
 """
 
 from __future__ import annotations
@@ -14,14 +15,15 @@ from typing import Any, Final, Literal, get_args
 
 from . import ax_tree
 from .ax_api import CANNOT_COMPLETE, Api, AxCallError
-from .ax_session import text_param
+from .ax_session import element_target
 from .ax_tree import ElementError
 from .input_actions import assert_never
 
-Action = Literal["press", "set_value", "focus", "show_menu"]
+Action = Literal["press", "set_value", "focus", "show_menu", "select"]
 _ACTIONS: Final[dict[Any, Action]] = {action: action for action in get_args(Action)}
-TEXT_INPUT_ROLES: Final = frozenset({"AXTextField", "AXTextArea", "AXComboBox"})
 PICK_ROLES: Final = frozenset({"AXPopUpButton", "AXMenuButton"})
+# A row's editable cell is looked for in at most this many reads.
+FIELD_READS: Final = 24
 # AppKit tracks a pop-up's menu inside the press, so the press may not answer until the menu closes: give up on the
 # answer quickly and look for the opened menu instead.
 MENU_OPEN_TIMEOUT_S: Final = 0.25
@@ -46,11 +48,7 @@ class ActRequest:
 			raise ValueError(f"action must be one of {', '.join(_ACTIONS)}, got {params.get('action')!r}.")
 		if action == "set_value" and not isinstance(value, str):
 			raise ValueError("set_value needs a value (string).")
-		element_id = text_param(params.get("id"))
-		selector = ax_tree.Selector(name=text_param(params.get("name")), role=text_param(params.get("role")))
-		if (element_id is None) == (selector == ax_tree.Selector()):
-			raise ValueError("Name the element either by id or by name and/or role.")
-		return cls(action, value if isinstance(value, str) else None, element_id or selector)
+		return cls(action, value if isinstance(value, str) else None, element_target(params))
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,17 +70,54 @@ def perform(api: Api, node: ax_tree.Node, request: ActRequest, waiting: Waiting 
 			api.perform(node.element, "AXShowMenu")
 			return f"Opened the menu of {shown}."
 		case "focus":
-			api.set(node.element, "AXFocused", True)
-			return f"Focused {shown}."
+			field = _cell_field(api, node)
+			api.set(field.element, "AXFocused", True)
+			return f"Focused {ax_tree.label(field)}."
 		case "set_value":
 			value = request.value or ""
 			if node.role in PICK_ROLES:
 				return _pick(api, node, value, waiting)
 			if node.role in ax_tree.TOGGLE_ROLES:
 				return _toggle(api, node, value)
-			return _enter(api, node, value)
+			return _enter(api, _cell_field(api, node), value)
+		case "select":
+			return _select(api, node)
 		case unreachable:
 			assert_never(unreachable)
+
+
+def _select(api: Api, node: ax_tree.Node) -> str:
+	"""Select an element; a row becomes the list's selected row, as a click on it would make it."""
+	shown = ax_tree.label(node)
+	if "selected" in node.flags:
+		return f"{shown} is already selected."
+	list_element = api.read(node.element, ("AXParent",)).get("AXParent") if node.role in ax_tree.ROW_ROLES else None
+	try:
+		if list_element is None:
+			api.set(node.element, "AXSelected", True)
+		else:
+			api.set(list_element, "AXSelectedRows", [node.element])
+	except AxCallError:
+		if list_element is None:
+			raise
+		api.set(node.element, "AXSelected", True)
+	if api.read(node.element, ("AXSelected",)).get("AXSelected") is True:
+		return f"Selected {shown}."
+	return f"Asked to select {shown}, but the app kept its selection where it was; look for a dialog it opened."
+
+
+def _cell_field(api: Api, node: ax_tree.Node) -> ax_tree.Node:
+	"""What focus and set_value act on: a row's first editable cell, any other element itself."""
+	if node.role not in ax_tree.ROW_ROLES:
+		return node
+	found = ax_tree.find_under(api, node.element, _is_field, FIELD_READS)
+	if found is None:
+		raise ElementError(f"{ax_tree.label(node)} has no editable cell; select it, then edit the fields it shows.")
+	return ax_tree.describe(api, found[0])
+
+
+def _is_field(values: dict[str, Any]) -> bool:
+	return values.get("AXRole") in ax_tree.FIELD_ROLES
 
 
 def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
@@ -149,7 +184,7 @@ def _enter(api: Api, node: ax_tree.Node, value: str) -> str:
 	shown = ax_tree.label(node)
 	unfocused = ""
 	current = api.read(node.element, ("AXFocused", "AXValue"))
-	if node.role in TEXT_INPUT_ROLES and current.get("AXFocused") is not True:
+	if node.role in ax_tree.FIELD_ROLES and current.get("AXFocused") is not True:
 		# Focus first so the text goes in through the field editor, as typing would, and apps that watch edits see it.
 		try:
 			api.set(node.element, "AXFocused", True)
