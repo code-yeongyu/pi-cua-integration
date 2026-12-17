@@ -17,7 +17,8 @@ const START_TREE_CHARS = 12_000;
 
 /** The tag around the cua section of the system prompt. */
 export const CUA_SECTION_TAG = "cua_tools";
-const TREE_LINE =
+/** The cua section's line about the tree a run starts with; only a run that reads one gets it. */
+export const START_TREE_LINE =
 	"When the screen's accessibility tree could be read as the task starts, it follows the task: act on its ids, and call cua_ui_tree only when it is missing or stale.";
 const BATCH_LINE = "Do each screen's work in one cua_batch script, and write no text between tool calls.";
 const DONE_LINE =
@@ -59,9 +60,12 @@ export function createAgentStartHandler(options: AgentStartOptions): AgentStartH
 	const section = [
 		`<${CUA_SECTION_TAG}>`,
 		"Screen tasks with the cua tools:",
-		...[...(target === undefined ? [] : [TREE_LINE]), BATCH_LINE, DONE_LINE, ...(host ? [DIALOG_ADVICE] : [])].map(
-			(line) => `- ${line}`,
-		),
+		...[
+			...(target === undefined ? [] : [START_TREE_LINE]),
+			BATCH_LINE,
+			DONE_LINE,
+			...(host ? [DIALOG_ADVICE] : []),
+		].map((line) => `- ${line}`),
 		`</${CUA_SECTION_TAG}>`,
 	].join("\n");
 	return async (event) => {

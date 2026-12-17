@@ -7,7 +7,9 @@ import { CuaDaemonExitError, CuaDaemonRequestTimeoutError, CuaDaemonRpcError } f
 import {
 	CUA_SECTION_TAG,
 	createAgentStartHandler,
+	START_TREE_LINE,
 	START_TREE_TYPE,
+	startTreeTarget,
 	warmStartTree,
 } from "../../../src/prompt/agent-start.js";
 import { SandboxManager } from "../../../src/sandbox/manager.js";
@@ -34,7 +36,7 @@ function setup({ config, answer, platform = "darwin", active = ["cua_ui_tree", "
 	const resolved = normalizeConfig(config);
 	const manager = new SandboxManager({ client, config: resolved, mode: resolved.mode, env: {} });
 	const start = createAgentStartHandler({ manager, client, platform, activeTools: () => active });
-	return { start, calls };
+	return { start, calls, manager };
 }
 
 function followsSystemPrompt(systemPrompt: string | undefined): boolean {
@@ -71,11 +73,6 @@ describe("before_agent_start", () => {
 	it.each([
 		{ case: "local mode", config: { mode: "local" }, platform: "darwin" },
 		{ case: "cloud mode", config: { mode: "cloud" }, platform: "darwin" },
-		{
-			case: "observeOnStart off",
-			config: { mode: "localhost", localhost: { observeOnStart: false } },
-			platform: "darwin",
-		},
 		{ case: "a Linux host", config: { mode: "localhost" }, platform: "linux" },
 	] satisfies ReadonlyArray<{ case: string; config: CuaConfig; platform: NodeJS.Platform }>)(
 		"#given $case #when a run starts #then no tree is read or attached, and the cua section follows the system prompt",
@@ -90,6 +87,24 @@ describe("before_agent_start", () => {
 			expect(followsSystemPrompt(result?.systemPrompt)).toBe(true);
 		},
 	);
+
+	it("#given localhost mode on macOS with observeOnStart off #when a run starts #then no tree is warmed, read or attached, and the system prompt is the observing run's without its start-tree line", async () => {
+		// given
+		const observing = setup({ config: { mode: "localhost" }, answer: () => TREE });
+		const off = setup({ config: { mode: "localhost", localhost: { observeOnStart: false } }, answer: () => TREE });
+		// when
+		const on = await observing.start({ prompt: PROMPT, systemPrompt: SYSTEM });
+		const result = await off.start({ prompt: PROMPT, systemPrompt: SYSTEM });
+		// then
+		const lines = (prompt: string | undefined) => prompt?.split("\n") ?? [];
+		expect(startTreeTarget(off.manager, "darwin")).toBeUndefined();
+		expect(off.calls).toEqual([]);
+		expect(result?.message).toBeUndefined();
+		expect(lines(on?.systemPrompt)).toContain(`- ${START_TREE_LINE}`);
+		expect(lines(result?.systemPrompt)).toEqual(
+			lines(on?.systemPrompt).filter((line) => line !== `- ${START_TREE_LINE}`),
+		);
+	});
 
 	it.each([
 		{ case: "the daemon reports an error", error: new CuaDaemonRpcError("[cua daemon -32004] no accessibility") },
