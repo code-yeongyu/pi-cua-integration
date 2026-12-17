@@ -23,6 +23,7 @@ import os
 import sys
 import threading
 import traceback
+from collections.abc import Awaitable, Callable
 from types import ModuleType
 from typing import Any
 
@@ -41,6 +42,7 @@ def _load_sibling(name: str) -> ModuleType:
 
 input_actions = _load_sibling("input_actions")
 screen_capture = _load_sibling("screen_capture")
+screen_settle = _load_sibling("screen_settle")
 screen_sources = _load_sibling("screen_sources")
 
 DAEMON_VERSION = "0.2.0"
@@ -271,31 +273,57 @@ class Daemon:
 		)
 		return frame.to_result()
 
+	async def _act(self, params: dict[str, Any], target: Any, action: Callable[[], Awaitable[None]]) -> dict[str, Any]:
+		"""Run an input action; with screenshot set, also answer with the screen once the result has settled."""
+		if not params.get("screenshot"):
+			await action()
+			return {"ok": True}
+		kind = params.get("target_kind")
+		key = _target_key(kind, params.get("target_name"))
+
+		async def look() -> Any:
+			frame = await self._screens.peek(key, target, localhost=kind == "localhost")
+			return screen_settle.Look(frame, screen_settle.cells_of(frame.data))
+
+		before = await look()
+		await action()
+		try:
+			settled = await screen_settle.settle(look, before)
+		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the action already ran, so it must not be reported as failed
+			message = f"{type(error).__name__}: {error}"
+			_log("warning", f"Screenshot after the action failed: {message}")
+			return {"ok": True, "screenshot_error": message}
+		frame = settled.look.frame
+		self._screens.remember(key, frame)
+		return {
+			"ok": True,
+			"screenshot": {**frame.to_result(), "settle": settled.outcome, "settle_ms": round(settled.elapsed_ms)},
+		}
+
 	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		point = self._target_point(params, params["x"], params["y"])
 		button = input_actions.parse_button(str(params.get("button", "left")))
-		await input_actions.click(target, point, button, int(params.get("clicks", 1)))
-		return {"ok": True}
+		clicks = int(params.get("clicks", 1))
+		return await self._act(params, target, lambda: input_actions.click(target, point, button, clicks))
 
 	async def handle_type(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		await input_actions.type_text(target, str(params["text"]))
-		return {"ok": True}
+		text = str(params["text"])
+		return await self._act(params, target, lambda: input_actions.type_text(target, text))
 
 	async def handle_key(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		keys = params["keys"]
-		await input_actions.press(target, [str(chord) for chord in (keys if isinstance(keys, list) else [keys])])
-		return {"ok": True}
+		chords = [str(chord) for chord in (keys if isinstance(keys, list) else [keys])]
+		return await self._act(params, target, lambda: input_actions.press(target, chords))
 
 	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		point = self._target_point(params, params["x"], params["y"])
 		scroll_x = int(params.get("scroll_x", params.get("dx", 0)))
 		scroll_y = int(params.get("scroll_y", params.get("dy", 0)))
-		await input_actions.scroll(target, point, scroll_x, scroll_y)
-		return {"ok": True}
+		return await self._act(params, target, lambda: input_actions.scroll(target, point, scroll_x, scroll_y))
 
 	async def handle_shell(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)

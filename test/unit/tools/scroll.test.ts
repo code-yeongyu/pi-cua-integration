@@ -18,7 +18,7 @@ function makeClient(): CuaClient {
 		click: vi.fn(),
 		type: vi.fn(),
 		key: vi.fn(),
-		scroll: vi.fn(),
+		scroll: vi.fn(async () => ({ kind: "none" as const })),
 		shell: vi.fn(),
 	} as CuaClient;
 }
@@ -37,6 +37,9 @@ describe("createScrollTool", () => {
 		// when
 		await tool.execute("call-1", { x: 100, y: 200, dx: 1, dy: -3 }, undefined, undefined, {} as never);
 		// then
-		expect(client.scroll).toHaveBeenCalledWith({ kind: "localhost" }, { x: 100, y: 200, scrollX: 1, scrollY: -3 });
+		expect(client.scroll).toHaveBeenCalledWith(
+			{ kind: "localhost" },
+			{ x: 100, y: 200, scrollX: 1, scrollY: -3, screenshot: true },
+		);
 	});
 });

@@ -16,6 +16,21 @@ export interface ScreenshotResult {
 	readonly height: number;
 }
 
+/** How the screen ended up after an action: its change held still, nothing changed, or it was still changing at the cap. */
+export type SettleOutcome = "settled" | "unchanged" | "changing";
+
+export interface SettledScreenshot extends ScreenshotResult {
+	readonly settle: SettleOutcome;
+	/** Milliseconds from the end of the action to this screenshot. */
+	readonly settleMs: number;
+}
+
+/** What an input action reports about the screen after it ran. */
+export type AfterAction =
+	| { readonly kind: "none" }
+	| { readonly kind: "screenshot"; readonly screenshot: SettledScreenshot }
+	| { readonly kind: "screenshot-failed"; readonly error: string };
+
 export interface ShellResult {
 	readonly stdout: string;
 	readonly stderr: string;
@@ -53,6 +68,10 @@ function isSandboxMode(value: unknown): value is SandboxSummary["mode"] {
 
 function isScreenshotMimeType(value: unknown): value is ScreenshotMimeType {
 	return value === "image/jpeg" || value === "image/png";
+}
+
+function isSettleOutcome(value: unknown): value is SettleOutcome {
+	return value === "settled" || value === "unchanged" || value === "changing";
 }
 
 export function decodePingResult(value: unknown): { ok: boolean; daemonVersion: string } {
@@ -101,6 +120,32 @@ export function decodeScreenshotResult(value: unknown): ScreenshotResult {
 		mimeType,
 		width: expectNumber(record["width"], "screenshot", "width"),
 		height: expectNumber(record["height"], "screenshot", "height"),
+	};
+}
+
+export function decodeAfterAction(value: unknown, method: string): AfterAction {
+	const record = expectRecord(value, method);
+	const failure = record["screenshot_error"];
+	if (typeof failure === "string") {
+		return { kind: "screenshot-failed", error: failure };
+	}
+	if (record["screenshot"] === undefined) {
+		return { kind: "none" };
+	}
+	const screenshot = expectRecord(record["screenshot"], method);
+	const settle = screenshot["settle"];
+	if (!isSettleOutcome(settle)) {
+		throw new Error(
+			`Invalid cua daemon response for ${method}: expected settle 'settled', 'unchanged' or 'changing'`,
+		);
+	}
+	return {
+		kind: "screenshot",
+		screenshot: {
+			...decodeScreenshotResult(screenshot),
+			settle,
+			settleMs: expectNumber(screenshot["settle_ms"], method, "settle_ms"),
+		},
 	};
 }
 

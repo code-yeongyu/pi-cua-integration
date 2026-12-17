@@ -63,6 +63,54 @@ function failing(method: string, message: string): (call: DaemonCall) => unknown
 	};
 }
 
+function answeringWithScreenshots(call: DaemonCall): unknown {
+	if (call.params["screenshot"] !== true) {
+		return { ok: true };
+	}
+	return {
+		ok: true,
+		screenshot: {
+			data_b64: "/9j/SETTLED",
+			mime: "image/jpeg",
+			width: 1280,
+			height: 831,
+			settle: "settled",
+			settle_ms: 163,
+		},
+	};
+}
+
+describe("cua action screenshots", () => {
+	it("#given a click without the screenshot flag #when it runs #then the result carries the settled screenshot and its settle time", async () => {
+		// given
+		const tools = localhostTools(fakeDaemon(answeringWithScreenshots).daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_click", { x: 10, y: 20 });
+		// then
+		expect(result.content[0]).toEqual({ type: "image", data: "/9j/SETTLED", mimeType: "image/jpeg" });
+		expect(result.content[1]).toEqual({ type: "text", text: expect.stringContaining("163 ms") });
+	});
+
+	it("#given screenshot false #when a type runs #then the result is text only", async () => {
+		// given
+		const tools = localhostTools(fakeDaemon(answeringWithScreenshots).daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_type", { text: "hello", screenshot: false });
+		// then
+		expect(result.content.map((block) => block.type)).toEqual(["text"]);
+	});
+
+	it("#given the screenshot after a key press fails #when the key tool runs #then it reports the press as done with the screenshot error", async () => {
+		// given
+		const { daemon } = fakeDaemon(() => ({ ok: true, screenshot_error: "CaptureError: display went away" }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_key", { keys: "Return" });
+		// then
+		expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("display went away") }]);
+	});
+});
+
 describe("cua action ordering", () => {
 	it("#given the registered tools #when their execution modes are read #then only the read-only screenshot and sandbox list may run in parallel", () => {
 		// given

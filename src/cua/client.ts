@@ -1,5 +1,7 @@
 import type { DaemonHandle } from "./daemon.js";
 import {
+	type AfterAction,
+	decodeAfterAction,
 	decodeListSandboxesResult,
 	decodePingResult,
 	decodeScreenshotResult,
@@ -36,15 +38,20 @@ export interface CuaClient {
 	screenshot(target: Target): Promise<ScreenshotResult>;
 	click(
 		target: Target,
-		input: { x: number; y: number; button?: "left" | "right" | "middle"; clicks?: number },
-	): Promise<void>;
-	type(target: Target, text: string): Promise<void>;
-	key(target: Target, keys: ReadonlyArray<string> | string): Promise<void>;
-	scroll(target: Target, input: { x: number; y: number; scrollX?: number; scrollY?: number }): Promise<void>;
+		input: { x: number; y: number; button?: "left" | "right" | "middle"; clicks?: number; screenshot: boolean },
+	): Promise<AfterAction>;
+	type(target: Target, input: { text: string; screenshot: boolean }): Promise<AfterAction>;
+	key(target: Target, input: { keys: ReadonlyArray<string> | string; screenshot: boolean }): Promise<AfterAction>;
+	scroll(
+		target: Target,
+		input: { x: number; y: number; scrollX?: number; scrollY?: number; screenshot: boolean },
+	): Promise<AfterAction>;
 	shell(target: Target, command: string, options?: { timeoutMs?: number }): Promise<ShellResult>;
 }
 
 export function createCuaClient(daemon: DaemonHandle): CuaClient {
+	const act = async (method: string, target: Target, params: Record<string, unknown>): Promise<AfterAction> =>
+		decodeAfterAction(await daemon.call(method, { ...encodeTarget(target), ...params }), method);
 	return {
 		async ping() {
 			const result = decodePingResult(await daemon.call("ping"));
@@ -75,30 +82,30 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 			return decodeScreenshotResult(await daemon.call("screenshot", encodeTarget(target)));
 		},
 		async click(target, input) {
-			await daemon.call("click", {
-				...encodeTarget(target),
+			return act("click", target, {
 				x: input.x,
 				y: input.y,
 				button: input.button ?? "left",
 				clicks: input.clicks ?? 1,
+				screenshot: input.screenshot,
 			});
 		},
-		async type(target, text) {
-			await daemon.call("type", { ...encodeTarget(target), text });
+		async type(target, input) {
+			return act("type", target, { text: input.text, screenshot: input.screenshot });
 		},
-		async key(target, keys) {
-			await daemon.call("key", {
-				...encodeTarget(target),
-				keys: Array.isArray(keys) ? Array.from(keys) : keys,
+		async key(target, input) {
+			return act("key", target, {
+				keys: Array.isArray(input.keys) ? Array.from(input.keys) : input.keys,
+				screenshot: input.screenshot,
 			});
 		},
 		async scroll(target, input) {
-			await daemon.call("scroll", {
-				...encodeTarget(target),
+			return act("scroll", target, {
 				x: input.x,
 				y: input.y,
 				scroll_x: input.scrollX ?? 0,
 				scroll_y: input.scrollY ?? 0,
+				screenshot: input.screenshot,
 			});
 		},
 		async shell(target, command, options) {

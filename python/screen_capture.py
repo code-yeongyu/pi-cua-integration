@@ -171,9 +171,17 @@ class ScreenCapture:
 
 	async def capture(self, key: str, target: Any, *, localhost: bool) -> Frame:
 		"""Screenshot a target and remember how its pixels map back for later clicks."""
-		frame = await (self._localhost_frame(key, target) if localhost else self._cua_frame(key, target))
-		self._latest[key] = frame.geometry
+		frame = await self.peek(key, target, localhost=localhost)
+		self.remember(key, frame)
 		return frame
+
+	async def peek(self, key: str, target: Any, *, localhost: bool) -> Frame:
+		"""Screenshot a target without changing how later clicks map."""
+		return await (self._localhost_frame(key, target) if localhost else self._cua_frame(key, target))
+
+	def remember(self, key: str, frame: Frame) -> None:
+		"""Map later clicks through this frame: the one the model sees."""
+		self._latest[key] = frame.geometry
 
 	def to_target(self, key: str, x: int, y: int) -> tuple[int, int]:
 		"""Map model pixel coordinates to target coordinates; unchanged before the first screenshot."""
@@ -192,7 +200,7 @@ class ScreenCapture:
 		for source in self._local_sources:
 			try:
 				return await asyncio.to_thread(_local_frame, source)
-			except Exception as error:  # noqa: BLE001 - any backend failure falls through to the next source
+			except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - any backend failure falls through to the next source
 				self._log(
 					"warning",
 					f"{source.name} screenshot failed, trying the next source: {type(error).__name__}: {error}",
