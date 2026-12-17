@@ -45,7 +45,7 @@ or QEMU for full VMs. No account is required.
 | `cua_sandbox_start`  | Start (or reconnect) a sandbox                   |
 | `cua_sandbox_stop`   | Destroy a sandbox                                |
 | `cua_sandbox_list`   | List active sandboxes                            |
-| `cua_screenshot`     | Capture PNG screenshot                           |
+| `cua_screenshot`     | Capture a screenshot sized for the model         |
 | `cua_click`          | Click at (x, y)                                  |
 | `cua_type`           | Type text                                        |
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |

@@ -38,6 +38,15 @@ delegation.
 
 `cua_sandbox_start`, `cua_sandbox_stop`, `cua_sandbox_list` are disabled.
 
+## Screenshots
+
+`cua_screenshot` captures the main display (the one with the menu bar on
+macOS) and returns a JPEG sized for the model. Windows on other displays
+are not visible to the agent; move them to the main display first.
+Capture is fastest with `pyobjc-framework-ScreenCaptureKit` (macOS 14+)
+installed in the daemon's Python, then `mss`; without either, cua's own,
+slower screenshot is used.
+
 ## Required permissions
 
 ### macOS
@@ -49,7 +58,7 @@ delegation.
 
 ### Linux
 - X11 desktop (Wayland is NOT supported by Cua's localhost mode)
-- `cua-auto` controls input through pynput and captures screenshots through its Python screen backend
+- `cua-auto` controls input through pynput; screenshots come from `mss` when it is installed, else from cua-auto's own screen backend
 
 ### Windows
 - Localhost mode is best-effort on Windows; prefer local QEMU VM instead.

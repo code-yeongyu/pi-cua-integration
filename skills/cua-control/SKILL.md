@@ -14,10 +14,13 @@ guess pixel positions blindly.
 
 ## Coordinates
 
-Coordinates are in pixels from the top-left of the target display. The
-default sandbox display is 1024x768 (XGA) which matches Anthropic's
-recommended computer-use resolution. Cua handles Retina/HiDPI scaling
-internally on macOS.
+Coordinates are pixels in the latest `cua_screenshot` image, counted from
+its top-left corner. Screenshots are scaled to fit the model (at most
+1280 px on the long edge and 1.15 megapixels), and the daemon maps each
+pixel back to the target display, including Retina/HiDPI and scaled
+display modes, so pass the pixel you see. The default sandbox display is
+1024x768 (XGA), which already fits and is not scaled. A coordinate outside
+the latest screenshot is rejected.
 
 ## `cua_click`
 
