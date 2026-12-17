@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from . import ax_actions, ax_tree, input_actions, screen_settle
+from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
 from .ax_api import AxUnavailableError
 from .ax_session import AxSession, Snapshot, text_param
 from .input_actions import assert_never
@@ -44,6 +44,11 @@ class AxAct:
 
 
 @dataclass(frozen=True, slots=True)
+class Reorder:
+	request: list_reorder.ReorderRequest
+
+
+@dataclass(frozen=True, slots=True)
 class WaitFor:
 	selector: ax_tree.Selector
 	gone: bool
@@ -61,7 +66,8 @@ class Expect:
 	gone: bool
 
 
-Step = Input | AxAct | WaitFor | WaitScreen | Expect
+Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect
+ACTIONS: Final = (Input, AxAct, Reorder)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +107,7 @@ def parse(params: Mapping[str, Any], parse_input: ParseInput, *, on_host: bool, 
 	if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_STEPS:
 		raise ValueError(f"steps must be a list of 1 to {MAX_STEPS} steps.")
 	steps = tuple(_parse_step(index, step, parse_input, on_host) for index, step in enumerate(raw))
-	uses_tree = any(isinstance(step, (AxAct, WaitFor, Expect)) for step in steps)
+	uses_tree = any(isinstance(step, (AxAct, Reorder, WaitFor, Expect)) for step in steps)
 	screenshot = params.get("screenshot")
 	return Plan(steps, not uses_tree if screenshot is None else screenshot is True, on_host and (uses_tree or tree_seen))
 
@@ -123,6 +129,9 @@ async def run(plan: Plan, host: Host) -> Outcome:
 				case AxAct(request=request):
 					base, waited = await _look_before(plan, index, host), None
 					entry["detail"] = await asyncio.to_thread(_act, host, request)
+				case Reorder(request=request):
+					base, waited = await _look_before(plan, index, host), None
+					entry["detail"] = await list_reorder.reorder(host, request)
 				case WaitFor():
 					entry["detail"] = await _wait_for(host, step)
 				case WaitScreen():
@@ -133,7 +142,8 @@ async def run(plan: Plan, host: Host) -> Outcome:
 				case unreachable:
 					assert_never(unreachable)
 		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - a failed step ends the batch and is reported in its log
-			entry = {"ok": False, "error": str(error) if isinstance(error, StepFailed) else f"{type(error).__name__}: {error}"}
+			missed = isinstance(error, (StepFailed, list_reorder.OrderMissed))
+			entry = {"ok": False, "error": str(error) if missed else f"{type(error).__name__}: {error}"}
 		entry["ms"] = round((host.clock.now() - started) * 1000)
 		log.append(entry)
 		if not entry["ok"]:
@@ -152,7 +162,7 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 	if not isinstance(raw, Mapping):
 		raise ValueError(f"Step {index + 1}: expected an object with a 'do' field.")
 	kind = str(raw.get("do", ""))
-	reads_tree = kind in ("ax_act", "expect") or (kind == "wait_for" and not raw.get("screen_change"))
+	reads_tree = kind in ("ax_act", "reorder", "expect") or (kind == "wait_for" and not raw.get("screen_change"))
 	if reads_tree and not on_host:
 		raise AxUnavailableError(
 			f"Step {index + 1} ({kind}) needs the accessibility tree, which only the macOS host has in localhost mode;"
@@ -164,6 +174,8 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 				return Input(parse_input(kind, raw))
 			case "ax_act":
 				return AxAct(ax_actions.ActRequest.parse(raw))
+			case "reorder":
+				return Reorder(list_reorder.ReorderRequest.parse(raw))
 			case "wait_for" if raw.get("screen_change"):
 				if any(raw.get(field) is not None for field in ("name", "role", "value", "gone")):
 					raise ValueError("a screen_change wait takes no name, role, value or gone.")
@@ -198,7 +210,7 @@ def _timeout(raw: Mapping[str, Any]) -> int:
 async def _look_before(plan: Plan, index: int, host: Host) -> Look | None:
 	"""Look before an action when a later screen wait compares against it, or the final screenshot settles on it."""
 	for later in plan.steps[index + 1 :]:
-		if isinstance(later, (Input, AxAct)):
+		if isinstance(later, ACTIONS):
 			return None
 		if isinstance(later, WaitScreen):
 			return await host.look()

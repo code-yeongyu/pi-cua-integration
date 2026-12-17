@@ -68,6 +68,26 @@ export const BatchStepParam = Type.Union([
 	),
 	Type.Object(
 		{
+			do: Type.Literal("reorder"),
+			id: Type.Optional(
+				Type.String({
+					description:
+						"The list's id (AXTable, AXOutline or AXList) from the latest cua_ui_tree; or give name and role.",
+				}),
+			),
+			name,
+			role,
+			order: Type.Array(Type.String(), {
+				minItems: 1,
+				maxItems: 200,
+				description:
+					"Row names top to bottom as cua_ui_tree shows them; rows not named keep their order below the named ones.",
+			}),
+		},
+		strict,
+	),
+	Type.Object(
+		{
 			do: Type.Literal("wait_for"),
 			name,
 			role,
@@ -104,6 +124,8 @@ export function describeStep(step: BatchStep): string {
 			return `scroll (${step.dx ?? 0}, ${step.dy ?? 0}) at (${step.x}, ${step.y})`;
 		case "ax_act":
 			return `${step.action} ${step.id ?? describeElement({ name: step.name, role: step.role })}`;
+		case "reorder":
+			return `reorder ${step.id ?? describeElement({ name: step.name, role: step.role })} into ${step.order.join(", ")}`;
 		case "wait_for":
 			return step.screenChange === true
 				? "wait for a screen change"

@@ -24,7 +24,7 @@ describe("cua_ui_tree", () => {
 });
 
 describe("cua_batch", () => {
-	it("#given one step of every kind #when the batch runs #then each reaches the daemon in its wire shape and the call may last as long as its waits", async () => {
+	it("#given one step of every kind #when the batch runs #then each reaches the daemon in its wire shape and the call may last as long as its waits and reorders", async () => {
 		// given
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
 		const tools = localhostTools(daemon, new ActionGuard());
@@ -39,6 +39,7 @@ describe("cua_batch", () => {
 				{ do: "scroll", x: 9, y: 10, dy: -3 },
 				{ do: "ax_act", name: "OK", role: "AXButton", action: "press" },
 				{ do: "ax_act", id: "e9", action: "select" },
+				{ do: "reorder", id: "e1", order: ["Print slides", "Send invites"] },
 				{ do: "wait_for", name: "Saved", timeoutMs: 2000 },
 				{ do: "wait_for", screenChange: true },
 				{ do: "expect", name: "Error", gone: true },
@@ -61,12 +62,13 @@ describe("cua_batch", () => {
 						{ do: "scroll", x: 9, y: 10, scroll_x: 0, scroll_y: -3 },
 						{ do: "ax_act", name: "OK", role: "AXButton", action: "press" },
 						{ do: "ax_act", id: "e9", action: "select" },
+						{ do: "reorder", id: "e1", order: ["Print slides", "Send invites"] },
 						{ do: "wait_for", name: "Saved", timeout_ms: 2000 },
 						{ do: "wait_for", screen_change: true },
 						{ do: "expect", name: "Error", gone: true },
 					],
 				},
-				timeoutMs: 65_000,
+				timeoutMs: 73_000,
 			},
 		]);
 	});

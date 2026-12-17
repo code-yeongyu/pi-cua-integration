@@ -40,7 +40,7 @@ export function createBatchTool(manager: SandboxManager, client: CuaClient, guar
 		name: "cua_batch",
 		label: "Cua: batch",
 		description:
-			"Run up to 32 steps in one call, in order, stopping at the first that fails or whose check misses: input actions (click, move, drag, type, key, scroll; pixels from the latest screenshot), ax_act on an element by id or by name and role, wait_for an element to appear (gone: true, to go) or for the screen to change, and expect checks on elements and values. Returns one line per step, then what changed in the accessibility tree and/or a screenshot. Use it for a sequence you already know, such as filling a form and pressing its buttons, with wait_for before acting on a dialog that a step opens.",
+			"Run up to 32 steps in one call, in order, stopping at the first that fails or whose check misses: input actions (click, move, drag, type, key, scroll; pixels from the latest screenshot), ax_act on an element by id or by name and role, reorder a table's or list's rows into an order given by their names (it drags them one at a time and checks each drop in the accessibility tree), wait_for an element to appear (gone: true, to go) or for the screen to change, and expect checks on elements and values. Returns one line per step, then what changed in the accessibility tree and/or a screenshot. Use it for a sequence you already know, such as filling a form and pressing its buttons or reordering a list and pressing Done, with wait_for before acting on a dialog that a step opens.",
 		parameters: BatchParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

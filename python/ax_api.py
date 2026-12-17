@@ -96,6 +96,8 @@ class Api(Protocol):
 
 	def scope(self, app: str | None) -> Scope: ...
 
+	def application(self, pid: int) -> Any: ...
+
 	def read(self, element: Any, attributes: Sequence[str] = ATTRIBUTES) -> dict[str, Any]: ...
 
 	def perform(self, element: Any, action: str, timeout_s: float | None = None) -> None: ...
@@ -142,7 +144,7 @@ class MacAccessibility:
 	def scope(self, app: str | None) -> Scope:
 		"""The focused window of the named app, or of the frontmost app, and that app's open menus."""
 		pid = self._frontmost_pid() if app is None else self._pid_named(app)
-		values = self.read(self._ax.AXUIElementCreateApplication(pid), _APP_ATTRIBUTES)
+		values = self.read(self.application(pid), _APP_ATTRIBUTES)
 		name = str(values.get("AXTitle") or app or pid)
 		windows = [values.get("AXFocusedWindow"), values.get("AXMainWindow"), *values.get("AXWindows", [])]
 		window = next((candidate for candidate in windows if candidate is not None), None)
@@ -151,6 +153,10 @@ class MacAccessibility:
 		menus = tuple(child for child in values.get("AXChildren", []) if self._role(child) == "AXMenu")
 		title = str(self.read(window, ("AXTitle",)).get("AXTitle", ""))
 		return Scope(name, pid, title, (*menus, window), values.get("AXFocusedUIElement"))
+
+	def application(self, pid: int) -> Any:
+		"""The app's own element; its AXFrontmost says, and sets, whether the app is in front."""
+		return self._ax.AXUIElementCreateApplication(pid)
 
 	def read(self, element: Any, attributes: Sequence[str] = ATTRIBUTES) -> dict[str, Any]:
 		"""Read several attributes in one message; an attribute the element lacks is left out."""

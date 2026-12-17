@@ -41,6 +41,7 @@ class FakeAx:
 		self.window = window
 		self.focus = focus
 		self.pending = []
+		self.app = El("AXApplication", AXTitle="BenchLab", AXFrontmost=True)
 
 	def later(self, reads, change):
 		self.pending.append([reads, change])
@@ -56,6 +57,9 @@ class FakeAx:
 				item[1]()
 		title = self.window.attributes.get("AXTitle", "")
 		return daemon.ax_api.Scope(app or "BenchLab", 42, title, (self.window,), self.focus)
+
+	def application(self, pid):
+		return self.app
 
 	def read(self, element, attributes=daemon.ax_api.ATTRIBUTES):
 		values = {**element.attributes, "AXChildren": list(element.children)}
@@ -161,12 +165,15 @@ localhost = {"target_kind": "localhost"}
 
 /**
  * A BenchLab-style task list: a one-column table of five 36-point rows in a scroll area, a Done button and a Status
- * text. Rows start at y=200, so row n (from 0) has its centre at pixel (130, 109 + 18n).
+ * text. Drops reorder it the way NSTableView does: a drop in a row's top quarter or middle goes above that row, one
+ * in its bottom quarter below it. The host's pointer reads where it was last sent, and its drags drop on the list.
+ * Rows start at y=200, so row n (from 0) has its centre at pixel (130, 109 + 18n).
  */
 export const TASKS = `${AX_FAKES}
 class FakeList:
 	def __init__(self, names, shown=None):
 		self.names = list(names)
+		self.takes_drops = True
 		self.rows = [
 			El("AXRow", El("AXCell", El("AXStaticText", AXValue=name)), AXIndex=index,
 				AXPosition=(60.0, 200.0 + 36.0 * index), AXSize=(400.0, 36.0))
@@ -176,10 +183,50 @@ class FakeList:
 		self.table = El("AXTable", *self.rows, AXDescription="Task list", AXRows=list(self.rows),
 			AXVisibleRows=list(visible), AXPosition=(60.0, 200.0), AXSize=(400.0, 180.0), on_set=self.selected)
 
+	def row_at(self, y):
+		return next(index for index in range(len(self.rows)) if 200.0 + 36.0 * index <= y < 236.0 + 36.0 * index)
+
+	def gap_at(self, y):
+		for index in range(len(self.rows)):
+			top = 200.0 + 36.0 * index
+			if top <= y < top + 36.0:
+				return index + 1 if y >= top + 27.0 else index
+		return len(self.rows)
+
+	def drop(self, start, end):
+		if not self.takes_drops:
+			return
+		source, gap = self.row_at(start[1]), self.gap_at(end[1])
+		self.names.insert(gap - 1 if gap > source else gap, self.names.pop(source))
+		for row, name in zip(self.rows, self.names):
+			row.children[0].children[0].attributes["AXValue"] = name
+
 	def selected(self, attribute, value):
 		if attribute == "AXSelectedRows":
 			for row in self.rows:
 				row.attributes["AXSelected"] = row in value
+
+class ListHost(FakeHost):
+	def __init__(self, tasks):
+		super().__init__()
+		self.tasks = tasks
+		self.at = (0, 0)
+		self.pressed = None
+
+	def where(self):
+		return self.at
+
+	async def move(self, x, y):
+		self.at = (x, y)
+
+	async def mouse_down(self, x, y, button="left"):
+		self.at = self.pressed = (x, y)
+		events.append(["down", x, y])
+
+	async def mouse_up(self, x, y, button="left"):
+		self.at = (x, y)
+		events.append(["up", x, y])
+		self.tasks.drop(self.pressed, (x, y))
 
 tasks = FakeList(["Send invites", "Print slides", "Update roster", "Order lunch", "Test projector"])
 status = El("AXStaticText", AXDescription="Status", AXValue="", AXPosition=(180.0, 405.0), AXSize=(200.0, 20.0))
@@ -188,6 +235,6 @@ done = El("AXButton", AXTitle="Done", AXPosition=(60.0, 400.0), AXSize=(100.0, 3
 scroll = El("AXScrollArea", tasks.table, AXPosition=(60.0, 200.0), AXSize=(420.0, 250.0))
 window = El("AXWindow", scroll, done, status, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
 ax = FakeAx(window, focus=tasks.table)
-test_daemon = host_daemon(ax)
+test_daemon = host_daemon(ax, host=ListHost(tasks))
 localhost = {"target_kind": "localhost"}
 `;

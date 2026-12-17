@@ -6,6 +6,8 @@ export type AxAction = "press" | "set_value" | "focus" | "show_menu" | "select";
 
 /** The daemon's wait when a wait_for step names none; only used to budget the call. */
 const WAIT_DEFAULT_MS = 3_000;
+/** What one named row of a reorder may take at worst: two drags, each retried slowly, and their waits. */
+const REORDER_ROW_MS = 4_000;
 /** What a batch may take besides its waits: a minute, like any other daemon call. */
 const BATCH_BASE_TIMEOUT_MS = 60_000;
 
@@ -45,6 +47,7 @@ export type BatchStep =
 			readonly dy?: number | undefined;
 	  }
 	| (ElementName & { readonly do: "ax_act"; readonly action: AxAction; readonly value?: string | undefined })
+	| (ElementName & { readonly do: "reorder"; readonly order: ReadonlyArray<string> })
 	| (ElementCheck & {
 			readonly do: "wait_for";
 			readonly screenChange?: boolean | undefined;
@@ -53,7 +56,16 @@ export type BatchStep =
 	| (ElementCheck & { readonly do: "expect" });
 
 export function batchTimeoutMs(steps: ReadonlyArray<BatchStep>): number {
-	const waits = steps.map((step) => (step.do === "wait_for" ? (step.timeoutMs ?? WAIT_DEFAULT_MS) : 0));
+	const waits = steps.map((step) => {
+		switch (step.do) {
+			case "wait_for":
+				return step.timeoutMs ?? WAIT_DEFAULT_MS;
+			case "reorder":
+				return step.order.length * REORDER_ROW_MS;
+			default:
+				return 0;
+		}
+	});
 	return waits.reduce((total, wait) => total + wait, BATCH_BASE_TIMEOUT_MS);
 }
 
@@ -81,6 +93,8 @@ export function encodeStep(step: BatchStep): Record<string, unknown> {
 			return { do: step.do, x: step.x, y: step.y, scroll_x: step.dx ?? 0, scroll_y: step.dy ?? 0 };
 		case "ax_act":
 			return { do: step.do, id: step.id, name: step.name, role: step.role, action: step.action, value: step.value };
+		case "reorder":
+			return { do: step.do, id: step.id, name: step.name, role: step.role, order: Array.from(step.order) };
 		case "wait_for":
 			return {
 				do: step.do,
