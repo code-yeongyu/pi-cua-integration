@@ -68,6 +68,7 @@ click 120,340; click 120,340 right x2 cmd; move 50,50; drag 10,10 200,200; scrol
 type hello world; key cmd+s; key Tab Return
 app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read; a screenshot at the end; buttons that answer each sheet or alert)
 done Saved the form   (ends the batch that finishes the task, after expect checks: when every step passes, the run ends with this answer)
+Finish in the batch that completes the task: end it with expect checks and done; its text is your final reply, so a required final word goes there (done DONE), and no reply follows. If the task says a prompt, alert or sheet will appear, answer it in the same batch with ondialog.
 A value runs to the end of its step; quote it to keep a ';'. On the macOS host a click, hover, drag or element step first brings its app to the front unless localhost.background is set, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
 
 export function createBatchTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
