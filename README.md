@@ -82,10 +82,10 @@ C:\Path\To\Python313\python.exe -m pip install -r C:\Path\To\pi-cua-integration\
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |
 | `cua_scroll`         | Scroll at coordinates                            |
 | `cua_ui_tree`        | List a window's controls and text (macOS host)   |
-| `cua_ax_act`         | Press, set or pick a control by id (macOS host)  |
-| `cua_batch`          | Run up to 32 steps with waits and checks         |
+| `cua_ax_act`         | Press, set, pick or select by id (macOS host)    |
+| `cua_batch`          | Run up to 32 steps: waits, checks, list reorders |
 
-Each input tool returns a screenshot once the screen settles after the action, so the model sees the result without another turn; actions in one message run in order and stop at the first failure. On a macOS host, `cua_ui_tree` lists a window's controls with ids, values, tooltips and pixel positions as text, `cua_ax_act` presses or sets them through accessibility (also in background windows), and `cua_batch` runs a known sequence with waits and checks in one call; both answer with what changed in the tree. See [docs/TOOLS.md](docs/TOOLS.md) for full schemas and examples.
+Each input tool returns a screenshot once the screen settles after the action, so the model sees the result without another turn; actions in one message run in order and stop at the first failure. On a macOS host, `cua_ui_tree` lists a window's controls with ids, values, tooltips and pixel positions as text, `cua_ax_act` presses or sets them through accessibility (also in background windows), and `cua_batch` runs a known sequence with waits and checks in one call, including putting a list's rows in order by name; both answer with what changed in the tree. See [docs/TOOLS.md](docs/TOOLS.md) for full schemas and examples.
 
 ## Skills
 

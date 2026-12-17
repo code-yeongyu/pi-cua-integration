@@ -38,6 +38,8 @@ All control tools accept an optional `sandbox` field. Omit it to use the default
 
 The input tools (`cua_click`, `cua_move`, `cua_drag`, `cua_type`, `cua_key`, `cua_scroll`) also accept `screenshot` (default `true`). With it, the daemon looks at the screen right before the action and again from 60 ms after it, every 100 ms, until the change holds still (at most 600 ms), and returns that screenshot as an image block in the same result. The text block names the settle time, says `No visible change` when nothing on screen changed, or says the screen was still changing at the cap. Pass `screenshot: false` on every action of a group except the last.
 
+A press goes where the pointer is: a click, scroll or drag first moves the pointer to its point, and on the host waits (at most 100 ms) until the pointer reads there before pressing. cua's input backend presses where it reads the pointer, and that reading trails a move it has just made, so without the wait a press away from the pointer could land where the pointer had been.
+
 Tools that change the target (the input tools, `cua_ax_act`, `cua_batch` and `cua_sandbox_start` / `cua_sandbox_stop`) run sequentially, so the actions of one message happen in the order they were written. `cua_screenshot`, `cua_ui_tree` and `cua_sandbox_list` may run in parallel.
 
 ### `cua_screenshot`
@@ -83,7 +85,7 @@ cua_drag({
 })
 ```
 
-Presses the left button at `from`, moves to `to` in ten steps with short pauses so apps see a real drag, and releases there. Targets without separate press, move and release fall back to cua's one-call `mouse.drag`.
+Presses the left button at `from` once the pointer is there, holds 30 ms, moves to `to` in five steps 10 ms apart, waits until the pointer reads `to`, holds 40 ms so the drop target sees where it rests, and releases there. Targets without separate press, move and release fall back to cua's one-call `mouse.drag`. On the macOS host, `cua_batch`'s `reorder` step puts a list's rows in order in one call.
 
 ### `cua_type`
 
@@ -134,7 +136,7 @@ cua_ui_tree({
 })
 ```
 
-Reads the focused window of the frontmost app (or of `app`, without bringing it to the front) and any open menus of that app, breadth first in batched messages, within 250 elements, 60 children per container, 40 levels and 3 s. Each control or text gets one line:
+Reads the focused window of the frontmost app (or of `app`, without bringing it to the front) and any open menus of that app, breadth first in batched messages, within 250 elements, 60 children per container, 40 levels and 3 s. The walk heads for the keyboard focus first: in the table, outline or list that holds it, the rows on screen are read before the rest of the window, and rows scrolled out of view are not read. Each control or text gets one line:
 
 ```text
 Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
@@ -147,7 +149,9 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
 - `[e6]`: the element's id; it stays the same from one tree to the next while the element is listed, and is never reused.
 - Role and name (title, description, linked label, text, placeholder, or developer identifier), then the value of fields, pop-ups (`="Low"`), checkboxes and radio buttons (`=on`, `=off`, `=mixed`) and sliders. Secure text fields never show their value.
 - `@x,y wxh`: the element's centre and size in pixels of the latest screenshot (one is taken first when there is none), usable with `cua_click`; `offscreen` when the screenshot does not show it.
-- `[press,set_value,show_menu]`: the actions `cua_ax_act` is likely to apply; `help="..."`: the tooltip; `focused`, `selected`, `disabled`: state.
+- `[press,set_value,show_menu,select]`: the actions `cua_ax_act` is likely to apply; `help="..."`: the tooltip; `focused`, `selected`, `disabled`: state.
+- A table or outline row reads `[e30] AXRow #2 "Banana" @640,412 280x24 [select] selected`: its place from the top (`#1` first), the first text of each of its cells joined by ` | `, its centre and size. Cell text that only repeats the row gets no line of its own.
+- Text with a label of its own shows its text as its value: `[e8] AXStaticText "Status" ="Done"`.
 
 Controls, text, named groups and toolbars, lists, sheets, popovers and menus get lines; unnamed containers do not. Each result carries a revision that stays the same while nothing changes. With `since`, only the lines that changed come back: `+` new, `~` changed, `-` gone.
 
@@ -156,14 +160,14 @@ Controls, text, named groups and toolbars, lists, sheets, popovers and menus get
 ```jsonc
 cua_ax_act({
   id: string,                                      // from the latest cua_ui_tree, e.g. "e12"
-  action: "press" | "set_value" | "focus" | "show_menu",
+  action: "press" | "set_value" | "focus" | "show_menu" | "select",
   value?: string,                                  // for set_value
   screenshot?: boolean,                            // default false
   sandbox?: string
 })
 ```
 
-The element must still have the role and name it was listed with; otherwise the call fails and nothing is done. `set_value` works by role: a text field is focused and takes the text; a pop-up or menu button opens its menu and presses the item with that title (exact, else the one title containing it; the menu is cancelled when none matches); a checkbox or radio button is pressed only when it is not in that state (`on` / `off`); a slider or stepper takes a number. No action moves the pointer or types, so they work on windows in the background.
+The element must still have the role and name it was listed with; otherwise the call fails and nothing is done. `set_value` works by role: a text field is focused and takes the text; a pop-up or menu button opens its menu and presses the item with that title (exact, else the one title containing it; the menu is cancelled when none matches); a checkbox or radio button is pressed only when it is not in that state (`on` / `off`); a slider or stepper takes a number. `select` makes a table or outline row the selected one, as a click would (the list's `AXSelectedRows`, else the row's `AXSelected`); when the app keeps its selection, often to show a dialog first, the result says so. On a row, `focus` and `set_value` act on the row's first editable cell. No action moves the pointer or types, so they work on windows in the background.
 
 The result says what was done, then the tree's changes since the latest tree once it holds still (read 60 ms after the action and every 100 ms, at most 600 ms). `screenshot: true` adds a settled screenshot. A call is a one-step `cua_batch`.
 
@@ -179,6 +183,7 @@ cua_batch({
     { do: "key", keys },
     { do: "scroll", x, y, dx?, dy? },
     { do: "ax_act", id? | name? + role?, action, value? },
+    { do: "reorder", id? | name? + role?, order: ["row name", ...] },   // drag a list's rows into this order
     { do: "wait_for", name?, role?, value?, gone?, timeoutMs? },  // an element appears (or goes)
     { do: "wait_for", screenChange: true, timeoutMs? },          // the screen changes after the last action
     { do: "expect", name?, role?, value?, gone? }
@@ -189,7 +194,9 @@ cua_batch({
 })
 ```
 
-Every step is parsed before the first one runs, so a coordinate outside the latest screenshot, a malformed key chord or more than 32 steps change nothing. The batch stops at the first step that fails, whose wait runs out (`timeoutMs`, default 3000, at most 15000) or whose `expect` misses, and answers with one line per step that ran. Element steps name elements as `cua_ui_tree` lists them: `name` is contained in the name (any case), `role` with or without `AX`, `value` exactly as shown; `ax_act` by name must match one element (an exact name wins).
+Every step is parsed before the first one runs, so a coordinate outside the latest screenshot, a malformed key chord or more than 32 steps change nothing.
+
+`reorder` puts the rows of a table, outline or list (named by its id, or by a row in it) in the order of `order`, which names rows as `cua_ui_tree` shows them; rows not named keep their order below the named ones. It brings the list's app to the front unless it is there, then drags one row at a time, planned from the order the list shows at that moment: the rows of a longest run already in order stay, and the first other row goes right below the row it should follow, released an eighth of a row inside the top of the row below that gap (inside the bottom of the last row for the end). After each drop it reads the list every 40 ms until the order changes (at most 1 s) and two reads agree (at most 0.5 s more). A drag that changes nothing is tried once more at a slower pace before the step fails; it also fails after twice as many drags as named rows, or when a row it needs is scrolled out of view. The step's detail says how many drags it took and what the list reads. The call may last 4 s longer per named row. The batch stops at the first step that fails, whose wait runs out (`timeoutMs`, default 3000, at most 15000) or whose `expect` misses, and answers with one line per step that ran. Element steps name elements as `cua_ui_tree` lists them: `name` is contained in the name (any case), `role` with or without `AX`, `value` exactly as shown; `ax_act` by name must match one element (an exact name wins).
 
 The end is observed once: with `screenshot` (default true when no step uses the accessibility tree) a screenshot settled after the last action; on the macOS host, when a step uses the tree or a tree was read before, the tree's changes since the latest tree. A failed step does not throw: the result reports it, and the rest of the message's actions are skipped as after any failed action.
 

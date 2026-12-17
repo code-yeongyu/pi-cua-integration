@@ -53,8 +53,8 @@ or QEMU for full VMs. No account is required.
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |
 | `cua_scroll`         | Scroll at coordinates                            |
 | `cua_ui_tree`        | List a window's controls and text (macOS host)   |
-| `cua_ax_act`         | Press, set or pick a control by id (macOS host)  |
-| `cua_batch`          | Run up to 32 steps with waits and checks         |
+| `cua_ax_act`         | Press, set, pick or select by id (macOS host)    |
+| `cua_batch`          | Run up to 32 steps: waits, checks, list reorders |
 
 ## Quick recipes
 
@@ -67,6 +67,7 @@ or QEMU for full VMs. No account is required.
   ```
 - **Drive several steps per turn:** every input tool returns a screenshot once the screen settles, so group the actions that work on one screen in one message and pass `screenshot: false` on all but the last (see `cua-control`).
 - **Fill a form on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` of `ax_act` steps by id (`set_value` for fields, pop-ups and checkboxes, `press` for buttons) with `wait_for` before a dialog's buttons; it answers with what changed in the tree (see `cua-control`).
+- **Reorder a list on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` with a `reorder` step (the list's id and its rows' names top to bottom) and the step that confirms it, such as pressing Done; it drags the rows one at a time and checks each drop (see `cua-control`).
 - **Multi-step drive yourself** (the main agent loop screenshots + clicks via `cua_screenshot` / `cua_click` / `cua_type`; no separate ComputerAgent sub-agent is shipped — delegate that flow to the [`cua-skill`](https://github.com/code-yeongyu/cua-skill) global skill, which documents the `cua do task` CLI for callers that want autonomous delegation).
 
 ## Companion skills

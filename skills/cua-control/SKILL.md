@@ -3,7 +3,8 @@ name: cua-control
 description: |
   How to drive the screen with the cua tools: read the macOS accessibility
   tree with cua_ui_tree, act on named controls with cua_ax_act, run known
-  sequences with cua_batch, and the pixel primitives cua_click / cua_type /
+  sequences with cua_batch (including reordering a list's rows in one call),
+  and the pixel primitives cua_click / cua_type /
   cua_key / cua_scroll / cua_move / cua_drag. Grouping actions so each turn
   does more, key chord syntax, modifier keys, and screenshot-driven targeting.
 ---
@@ -38,6 +39,10 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
 - `app: "BenchLab"` reads a window that is not in front; later actions use
   the same app. Pass the returned revision as `since` to get only the lines
   that changed: `+` new, `~` changed, `-` gone.
+- A table or outline row reads `[e30] AXRow #2 "Q3 roadmap" @128,131 153x16
+  [select] selected`: its place from the top, the text of its cells, and its
+  centre. Select a row with `cua_ax_act` instead of clicking it. Text with a
+  label of its own shows its text as a value: `AXStaticText "Status" ="Done"`.
 
 Act on named controls with `cua_ax_act` instead of clicking pixels:
 
@@ -46,7 +51,10 @@ cua_ax_act({ id: "e2", action: "set_value", value: "Grace" })  // replace the fi
 cua_ax_act({ id: "e4", action: "set_value", value: "High" })   // pick the pop-up item
 cua_ax_act({ id: "e3", action: "set_value", value: "off" })    // turn the checkbox off
 cua_ax_act({ id: "e6", action: "press" })
+cua_ax_act({ id: "e30", action: "select" })                    // select a table row
 ```
+
+On a row, `focus` and `set_value` act on the row's editable cell.
 
 It works on windows in the background without moving the pointer or taking
 the focus, and answers with the tree's changes, so a dialog it opens appears
@@ -73,13 +81,39 @@ cua_batch({ steps: [
 
 - Steps: `click`, `move`, `drag`, `type`, `key`, `scroll` (pixels from the
   latest screenshot); `ax_act` by `id`, or by `name` and `role` for an
-  element a step opens; `wait_for` an element (`gone: true` for it to go,
-  `screenChange: true` for the screen to change, `timeoutMs` default 3000);
-  `expect` an element (`value` to check its value, `gone: true` for none).
+  element a step opens; `reorder` a list's rows (below); `wait_for` an
+  element (`gone: true` for it to go, `screenChange: true` for the screen to
+  change, `timeoutMs` default 3000); `expect` an element (`value` to check
+  its value, `gone: true` for none).
 - Wait for a dialog before acting in it, and check the outcome with `expect`.
 - At most 32 steps. A batch of pixel steps only answers with a screenshot;
   one that uses the tree answers with the tree's changes, and
   `screenshot: true` adds the image.
+
+## Reorder a list in one batch
+
+To put a list's rows in an order on a macOS host, read the tree once and send
+one batch. The `reorder` step drags the rows one at a time, reads the list
+after every drop and fails, saying what the list shows, if it will not take
+that order, so no screenshot is needed between drags:
+
+```jsonc
+cua_ui_tree({ app: "BenchLab" })
+// [e2] AXTable "Task list" @200,198 280x148 focused
+// [e3] AXRow #1 "Send invites" @198,136 261x24 [select]   ... and the other rows
+cua_batch({ steps: [
+  { do: "reorder", id: "e2", order: ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"] },
+  { do: "ax_act", name: "Done", role: "button", action: "press" },
+  { do: "expect", name: "Status", value: "Done" }
+] })
+```
+
+- Give the list's id and the rows' names as the tree shows them; rows left
+  out keep their order below the named ones.
+- The result lists the rows that moved and the status, so you can answer
+  without another call.
+- When the tree shows no rows (a canvas or a web page), drag with
+  `cua_drag`, as below.
 
 ## Fall back to pixels
 
@@ -176,9 +210,12 @@ cua_drag({ from: { x: 200, y: 140 }, to: { x: 200, y: 420 } })
 ```
 
 Presses the left button at `from`, moves to `to` in small steps, and releases
-there. Use it to reorder list items, move sliders, windows or files, and
-select text. To reorder a list, drop each item on the position it should
-take and check the returned screenshot before the next drag.
+there. Use it to move sliders, windows or files, and select text. On a macOS
+host, put a list's rows in order with `cua_batch`'s `reorder` step instead.
+When you reorder by dragging, drop an item a little inside the top of the row
+it should go above, or inside the bottom of the last row to put it at the
+end: a drop on the middle of a row puts it above or onto that row, depending
+on the app. Check the returned screenshot before the next drag.
 
 ## `cua_type`
 
