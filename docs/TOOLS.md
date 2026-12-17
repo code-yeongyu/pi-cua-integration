@@ -128,6 +128,8 @@ cua_scroll({
 
 ### `cua_ui_tree`
 
+In localhost mode on macOS a run usually starts with this tree already attached after the prompt, read for the app the prompt names (`localhost.observeOnStart`, see [CONFIG.md](CONFIG.md#localhost)); the model calls `cua_ui_tree` when that tree is missing or stale. While `cua_batch` is active, a `<cua_tools>` section also goes after the system prompt, a custom `--system-prompt` included: one `cua_batch` script per screen, no text between calls, finish in the last batch with `expect` checks and `done <final reply>` (a final word the instructions ask for, such as `DONE`, goes there), and on the macOS host `ondialog` for dialogs the task announces.
+
 ```jsonc
 cua_ui_tree({
   app?: string,       // read this app's window, brought to the front first; later actions use it too
@@ -224,7 +226,7 @@ On the macOS host, after each step that acts on the app (every input but `move` 
 
 The end is observed once: with `screenshot` (default true when no step uses the accessibility tree) a screenshot settled after the last action; on the macOS host, when a step uses the tree, a tree was read before, or a dialog stopped the batch, the tree's changes since the latest tree, or all of the sheet or dialog in focus at the end, with ids. A failed step does not throw: the result reports it, and the rest of the message's actions are skipped as after any failed action. Each step that ran gets one line: what a passed step did (or the step itself when it says nothing), and the failed step with its reason.
 
-With `done`, a batch (or a `cua_ax_act`) that finishes the task ends the run: when every step passed and no dialog is left open after the last one, the result starts `Done: <answer>` (or `Done.`) and carries pi's `terminate`, so the agent stops after this tool call without asking the model again; the result stands as the final reply. When a step fails or a dialog is left open, the result says `Not done` and why, and the run goes on.
+With `done`, a batch (or a `cua_ax_act`) that finishes the task ends the run: when every step passed and no dialog is left open after the last one, the result reads as the final reply, its text first and led by the answer itself (`DONE` for `done DONE`, `Done.` for `done: true`), and carries pi's `terminate`, so the agent stops after this tool call without asking the model again; the result stands as the final reply. When a step fails or a dialog is left open, the result says `Not done` and why, and the run goes on.
 
 ## Delegation
 

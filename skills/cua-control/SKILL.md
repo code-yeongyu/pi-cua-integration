@@ -31,7 +31,9 @@ Every turn costs about two seconds, and every word you write adds to it.
 
 In localhost mode on macOS, `cua_ui_tree` lists the window's controls and
 text, one line each. It costs far less than a screenshot and is exact about
-names and values:
+names and values. A run usually starts with it already attached after the
+task ("The screen as this task starts"): act on its ids, and call
+`cua_ui_tree` only when it is missing or stale.
 
 ```text
 Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
@@ -116,8 +118,9 @@ expect "Status" = Submitted
 done Submitted the form for Lucas Moreau
 ```
 
-When every step passes and no dialog is left open, the run ends with
-`Done: <answer>` as the reply, without another turn. When a step fails or a
+When every step passes and no dialog is left open, the run ends with the
+answer as the reply, without another turn: when the instructions ask for a
+final word such as DONE, write `done DONE` and send nothing after it. When a step fails or a
 dialog comes up, the result says so and the task goes on. Use `done` only
 when the checks before it prove the task is complete; give the value the
 task asked for in the answer.
