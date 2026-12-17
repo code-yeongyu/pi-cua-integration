@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { normalizeConfig } from "../../../src/config/normalize.js";
-import type { CuaClient, ScreenshotResult } from "../../../src/cua/client.js";
+import type { CuaClient } from "../../../src/cua/client.js";
+import type { ScreenshotResult } from "../../../src/cua/responses.js";
 import { SandboxManager } from "../../../src/sandbox/manager.js";
 import { createScreenshotTool } from "../../../src/tools/screenshot.js";
 
