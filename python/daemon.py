@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio  # noqa: ANYIO_OK
 import importlib
 import importlib.util
-import inspect
 import json
 import os
 import sys
@@ -40,6 +39,7 @@ def _load_sibling(name: str) -> ModuleType:
 	return module
 
 
+input_actions = _load_sibling("input_actions")
 screen_capture = _load_sibling("screen_capture")
 screen_sources = _load_sibling("screen_sources")
 
@@ -58,19 +58,6 @@ def _log(level: str, message: str) -> None:
 
 def _target_key(kind: str | None, name: str | None) -> str:
 	return f"{kind}:{name or ''}"
-
-
-def _split_key_chord(chord: str) -> list[str]:
-	parts = [part.strip() for part in chord.split("+") if part.strip()]
-	if not parts:
-		raise ValueError("Key chord must contain at least one key.")
-	return parts
-
-
-async def _maybe_await(value: Any) -> Any:
-	if inspect.isawaitable(value):
-		return await value
-	return value
 
 
 def _load_cua() -> tuple[Any, Any, Any, Any, bool, str | None, str | None]:
@@ -271,10 +258,10 @@ class Daemon:
 			)
 		return {"sandboxes": entries}
 
-	def _target_point(self, params: dict[str, Any]) -> tuple[int, int]:
+	def _target_point(self, params: dict[str, Any], x: Any, y: Any) -> tuple[int, int]:
 		"""Pixel coordinates from the target's latest screenshot, mapped to the target's own coordinates."""
 		key = _target_key(params.get("target_kind"), params.get("target_name"))
-		return self._screens.to_target(key, int(params["x"]), int(params["y"]))
+		return self._screens.to_target(key, int(x), int(y))
 
 	async def handle_screenshot(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
@@ -286,72 +273,28 @@ class Daemon:
 
 	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		x, y = self._target_point(params)
-		button = params.get("button", "left")
-		clicks = int(params.get("clicks", 1))
-		mouse = getattr(target, "mouse", None)
-		if mouse is None:
-			raise RuntimeError("Target has no .mouse interface")
-		if button == "left" and clicks == 2 and hasattr(mouse, "double_click"):
-			await _maybe_await(mouse.double_click(x, y))
-			return {"ok": True}
-		for _ in range(clicks):
-			if button == "right":
-				if hasattr(mouse, "right_click"):
-					await _maybe_await(mouse.right_click(x, y))
-				else:
-					await _maybe_await(mouse.click(x, y, button="right"))
-			elif button == "middle":
-				if hasattr(mouse, "middle_click"):
-					await _maybe_await(mouse.middle_click(x, y))
-				else:
-					await _maybe_await(mouse.click(x, y, button="middle"))
-			else:
-				if hasattr(mouse, "click"):
-					await _maybe_await(mouse.click(x, y))
-				else:
-					await _maybe_await(mouse.left_click(x, y))
+		point = self._target_point(params, params["x"], params["y"])
+		button = input_actions.parse_button(str(params.get("button", "left")))
+		await input_actions.click(target, point, button, int(params.get("clicks", 1)))
 		return {"ok": True}
 
 	async def handle_type(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		text = str(params["text"])
-		keyboard = getattr(target, "keyboard", None)
-		if keyboard is None:
-			raise RuntimeError("Target has no .keyboard interface")
-		await keyboard.type(text)
+		await input_actions.type_text(target, str(params["text"]))
 		return {"ok": True}
 
 	async def handle_key(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		keys = params["keys"]
-		keyboard = getattr(target, "keyboard", None)
-		if keyboard is None:
-			raise RuntimeError("Target has no .keyboard interface")
-		chords = keys if isinstance(keys, list) else [keys]
-		for chord in chords:
-			parts = _split_key_chord(str(chord))
-			if hasattr(keyboard, "keypress"):
-				await _maybe_await(keyboard.keypress(parts))
-			elif hasattr(keyboard, "hotkey"):
-				await _maybe_await(keyboard.hotkey(parts))
-			elif hasattr(keyboard, "press"):
-				if len(parts) != 1:
-					raise RuntimeError("Target keyboard cannot press multi-key chords.")
-				await _maybe_await(keyboard.press(parts[0]))
-			else:
-				raise RuntimeError("Target has no supported keyboard press method")
+		await input_actions.press(target, [str(chord) for chord in (keys if isinstance(keys, list) else [keys])])
 		return {"ok": True}
 
 	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		x, y = self._target_point(params)
+		point = self._target_point(params, params["x"], params["y"])
 		scroll_x = int(params.get("scroll_x", params.get("dx", 0)))
 		scroll_y = int(params.get("scroll_y", params.get("dy", 0)))
-		mouse = getattr(target, "mouse", None)
-		if mouse is None or not hasattr(mouse, "scroll"):
-			raise RuntimeError("Target has no .mouse.scroll method")
-		await mouse.scroll(x, y, scroll_x, scroll_y)
+		await input_actions.scroll(target, point, scroll_x, scroll_y)
 		return {"ok": True}
 
 	async def handle_shell(self, params: dict[str, Any]) -> dict[str, Any]:
