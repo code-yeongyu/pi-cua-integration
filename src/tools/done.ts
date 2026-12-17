@@ -14,8 +14,9 @@ export const DoneParam = Type.Optional(
 export type Done = boolean | string | undefined;
 
 /**
- * A call's result; with done, it ends the run (pi's terminate) when everything passed and no dialog is open, led by
- * `Done: <answer>` as a final reply would be, and otherwise says why the task goes on.
+ * A call's result; with done, it ends the run (pi's terminate) when everything passed and no dialog is open, and reads
+ * as the final reply: its text first, led by the answer itself (`DONE` for `done DONE`), or `Done.` for true. Otherwise
+ * it says why the task goes on.
  */
 export function finish(
 	done: Done,
@@ -30,5 +31,7 @@ export function finish(
 		const why = passed ? `${result.dialog} is open` : "a step failed";
 		return observationResult([...lines, `Not done: ${why}, so the task goes on.`], result);
 	}
-	return { ...observationResult([done === true ? "Done." : `Done: ${done}`, ...lines], result), terminate: true };
+	const ended = observationResult([done === true ? "Done." : done, ...lines], result);
+	const text = ended.content.filter((part) => part.type === "text");
+	return { ...ended, content: [...text, ...ended.content.filter((part) => part.type !== "text")], terminate: true };
 }

@@ -154,7 +154,7 @@ describe("cua_batch", () => {
 			});
 			// then
 			expect(result.terminate === true).toBe(ends);
-			expect(textOf(result).startsWith("Done: Saved the plan\n")).toBe(ends);
+			expect(textOf(result).startsWith("Saved the plan\n")).toBe(ends);
 		},
 	);
 
@@ -282,6 +282,22 @@ describe("cua_batch", () => {
 		// then
 		expect(result.content[0]).toEqual({ type: "image", data: "/9j/END", mimeType: "image/jpeg" });
 	});
+
+	it("#given a batch that ends the run with done DONE and a screenshot #when it runs #then its text leads the result and starts with the final word", async () => {
+		// given
+		const screenshot = { data_b64: "/9j/END", mime: "image/jpeg", width: 1280, height: 831, settle: "settled" };
+		const { daemon } = fakeDaemon(() => ({
+			steps: [{ ok: true, ms: 4 }],
+			screenshot: { ...screenshot, settle_ms: 160 },
+		}));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_batch", { script: "key Return; shot; done DONE" });
+		// then
+		expect(result.terminate).toBe(true);
+		expect(result.content.map((part) => part.type)).toEqual(["text", "image"]);
+		expect(textOf(result).split("\n")[0]).toBe("DONE");
+	});
 });
 
 describe("cua_ax_act", () => {
@@ -308,7 +324,7 @@ describe("cua_ax_act", () => {
 		const result = await run(tools, "cua_ax_act", { id: "e9", done: "Submitted" });
 		// then
 		expect(result.terminate).toBe(true);
-		expect(textOf(result).startsWith("Done: Submitted\n")).toBe(true);
+		expect(textOf(result).startsWith("Submitted\n")).toBe(true);
 	});
 
 	it("#given an action on a listed element #when it runs #then it is a one-step batch without a screenshot and the result is the action's detail and the tree's changes", async () => {
