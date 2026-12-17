@@ -2,6 +2,7 @@ import { type Static, Type } from "typebox";
 
 import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
+import type { ActionGuard } from "./action-guard.js";
 import { textResult } from "./result.js";
 
 export const SandboxStopParams = Type.Object(
@@ -13,15 +14,18 @@ export const SandboxStopParams = Type.Object(
 
 export type SandboxStopInput = Static<typeof SandboxStopParams>;
 
-export function createSandboxStopTool(manager: SandboxManager): ToolDefinition {
+export function createSandboxStopTool(manager: SandboxManager, guard: ActionGuard): ToolDefinition {
 	return defineTool({
 		name: "cua_sandbox_stop",
 		label: "Cua: stop sandbox",
 		description: "Destroy a Cua sandbox previously started in this session.",
 		parameters: SandboxStopParams,
+		executionMode: "sequential",
 		async execute(_toolCallId, params) {
-			await manager.stopSandbox(params.name);
-			return textResult(`Stopped sandbox '${params.name}'.`);
+			return guard.run("cua_sandbox_stop", async () => {
+				await manager.stopSandbox(params.name);
+				return textResult(`Stopped sandbox '${params.name}'.`);
+			});
 		},
 	});
 }

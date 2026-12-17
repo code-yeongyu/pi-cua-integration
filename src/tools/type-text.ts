@@ -3,6 +3,7 @@ import { type Static, Type } from "typebox";
 import type { CuaClient } from "../cua/client.js";
 import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
+import type { ActionGuard } from "./action-guard.js";
 import { textResult } from "./result.js";
 
 export const TypeParams = Type.Object(
@@ -15,17 +16,20 @@ export const TypeParams = Type.Object(
 
 export type TypeInput = Static<typeof TypeParams>;
 
-export function createTypeTool(manager: SandboxManager, client: CuaClient): ToolDefinition {
+export function createTypeTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
 	return defineTool({
 		name: "cua_type",
 		label: "Cua: type text",
 		description: "Type a string into the active surface of the current Cua target.",
 		parameters: TypeParams,
+		executionMode: "sequential",
 		async execute(_toolCallId, params) {
-			const target = manager.resolveTarget(params.sandbox);
-			await client.type(target, params.text);
-			const length = params.text.length;
-			return textResult(`Typed ${length} character${length === 1 ? "" : "s"}.`);
+			return guard.run("cua_type", async () => {
+				const target = manager.resolveTarget(params.sandbox);
+				await client.type(target, params.text);
+				const length = params.text.length;
+				return textResult(`Typed ${length} character${length === 1 ? "" : "s"}.`);
+			});
 		},
 	});
 }

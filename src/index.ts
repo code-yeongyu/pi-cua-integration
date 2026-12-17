@@ -9,6 +9,7 @@ import type { ExtensionAPI } from "./pi/index.js";
 import { SandboxManager } from "./sandbox/manager.js";
 import { resolveMode } from "./sandbox/mode.js";
 import { getSkillPaths, getSkillRoot } from "./skills/paths.js";
+import { ActionGuard } from "./tools/action-guard.js";
 import { registerAllTools } from "./tools/index.js";
 
 interface ExtensionState {
@@ -33,6 +34,11 @@ function buildPythonEnv(
 }
 
 export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
+	const guard = new ActionGuard();
+	pi.on("turn_start", () => {
+		guard.reset();
+	});
+
 	pi.on("resources_discover", async () => {
 		return { skillPaths: Array.from(getSkillPaths()) };
 	});
@@ -92,7 +98,7 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 
 		state = { daemon, client, manager };
 
-		registerAllTools(pi, { manager, client });
+		registerAllTools(pi, { manager, client, guard });
 		registerCuaCommand(pi, {
 			manager,
 			daemonVersion: daemon.ready.version,

@@ -2,6 +2,7 @@ import type { CuaClient } from "../cua/client.js";
 import type { ExtensionAPI, ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 
+import type { ActionGuard } from "./action-guard.js";
 import { createClickTool } from "./click.js";
 import { createKeyTool } from "./key.js";
 import { createSandboxListTool } from "./sandbox-list.js";
@@ -14,19 +15,20 @@ import { createTypeTool } from "./type-text.js";
 export interface ToolRegistrationOptions {
 	readonly manager: SandboxManager;
 	readonly client: CuaClient;
+	readonly guard: ActionGuard;
 }
 
 export function buildAllTools(options: ToolRegistrationOptions): ReadonlyArray<ToolDefinition> {
-	const { manager, client } = options;
+	const { manager, client, guard } = options;
 	return [
-		createSandboxStartTool(manager),
-		createSandboxStopTool(manager),
+		createSandboxStartTool(manager, guard),
+		createSandboxStopTool(manager, guard),
 		createSandboxListTool(manager),
 		createScreenshotTool(manager, client),
-		createClickTool(manager, client),
-		createTypeTool(manager, client),
-		createKeyTool(manager, client),
-		createScrollTool(manager, client),
+		createClickTool(manager, client, guard),
+		createTypeTool(manager, client, guard),
+		createKeyTool(manager, client, guard),
+		createScrollTool(manager, client, guard),
 	];
 }
 

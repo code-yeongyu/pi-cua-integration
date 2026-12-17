@@ -51,6 +51,13 @@ export class CuaSandboxNotActiveError extends Error {
 	}
 }
 
+export class CuaActionSkippedError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "CuaActionSkippedError";
+	}
+}
+
 export class CuaConfigValidationError extends Error {
 	constructor(message: string) {
 		super(message);

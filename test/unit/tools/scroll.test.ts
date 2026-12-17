@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../../../src/config/normalize.js";
 import type { CuaClient } from "../../../src/cua/client.js";
 import { SandboxManager } from "../../../src/sandbox/manager.js";
+import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { createScrollTool } from "../../../src/tools/scroll.js";
 
 function makeClient(): CuaClient {
@@ -32,7 +33,7 @@ describe("createScrollTool", () => {
 			mode: "localhost",
 			env: {},
 		});
-		const tool = createScrollTool(manager, client);
+		const tool = createScrollTool(manager, client, new ActionGuard());
 		// when
 		await tool.execute("call-1", { x: 100, y: 200, dx: 1, dy: -3 }, undefined, undefined, {} as never);
 		// then

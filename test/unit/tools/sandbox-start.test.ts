@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../../../src/config/normalize.js";
 import type { CuaClient } from "../../../src/cua/client.js";
 import { SandboxManager } from "../../../src/sandbox/manager.js";
+import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { createSandboxStartTool } from "../../../src/tools/sandbox-start.js";
 
 function makeClient(): CuaClient {
@@ -32,7 +33,7 @@ describe("createSandboxStartTool", () => {
 			mode: "local",
 			env: {},
 		});
-		const tool = createSandboxStartTool(manager);
+		const tool = createSandboxStartTool(manager, new ActionGuard());
 		// when
 		const result = await tool.execute("call-1", {}, undefined, undefined, {} as never);
 		// then
@@ -49,7 +50,7 @@ describe("createSandboxStartTool", () => {
 			mode: "localhost",
 			env: {},
 		});
-		const tool = createSandboxStartTool(manager);
+		const tool = createSandboxStartTool(manager, new ActionGuard());
 		// when / then
 		await expect(tool.execute("call-1", {}, undefined, undefined, {} as never)).rejects.toThrow(/localhost/);
 	});
