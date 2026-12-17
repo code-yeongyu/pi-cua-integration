@@ -46,7 +46,9 @@ or QEMU for full VMs. No account is required.
 | `cua_sandbox_stop`   | Destroy a sandbox                                |
 | `cua_sandbox_list`   | List active sandboxes                            |
 | `cua_screenshot`     | Capture a screenshot sized for the model         |
-| `cua_click`          | Click at (x, y)                                  |
+| `cua_click`          | Click at (x, y), optionally holding modifiers    |
+| `cua_move`           | Move the pointer without clicking (hover)        |
+| `cua_drag`           | Drag from one point to another                   |
 | `cua_type`           | Type text                                        |
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |
 | `cua_scroll`         | Scroll at coordinates                            |
@@ -60,6 +62,7 @@ or QEMU for full VMs. No account is required.
   cua_screenshot()
   cua_sandbox_stop({ name: "<returned-name>" })
   ```
+- **Drive several steps per turn:** every input tool returns a screenshot once the screen settles, so group the actions that work on one screen in one message and pass `screenshot: false` on all but the last (see `cua-control`).
 - **Multi-step drive yourself** (the main agent loop screenshots + clicks via `cua_screenshot` / `cua_click` / `cua_type`; no separate ComputerAgent sub-agent is shipped — delegate that flow to the [`cua-skill`](https://github.com/code-yeongyu/cua-skill) global skill, which documents the `cua do task` CLI for callers that want autonomous delegation).
 
 ## Companion skills
@@ -67,7 +70,7 @@ or QEMU for full VMs. No account is required.
 - `cua-local-sandbox` - Docker/QEMU/Lume runtime details
 - `cua-localhost` - Direct host control safety notes
 - `cua-cloud-sandbox` - Cloud sandbox configuration
-- `cua-control` - Mouse and keyboard primitives reference
+- `cua-control` - Mouse, keyboard, hover and drag primitives, and grouping actions
 
 ## Configuration
 

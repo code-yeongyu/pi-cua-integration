@@ -28,8 +28,11 @@ and shell command happens on the real OS.
 
 ## Tools that work in this mode
 
-`cua_screenshot`, `cua_click`, `cua_type`, `cua_key`, `cua_scroll` - all
-without a `sandbox` argument. For host shell execution use Pi's built-in
+`cua_screenshot`, `cua_click`, `cua_move`, `cua_drag`, `cua_type`,
+`cua_key`, `cua_scroll` - all without a `sandbox` argument. The actions of
+one message run in order and stop at the first failure, so a click that
+missed cannot send the text typed after it to another window on your
+desktop. For host shell execution use Pi's built-in
 `bash` tool. ComputerAgent-style autonomous delegation is no longer
 shipped here - the main pi agent loop drives the cua surface directly,
 and bash-level `cua do task ...` invocations are documented in the

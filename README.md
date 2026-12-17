@@ -74,12 +74,14 @@ C:\Path\To\Python313\python.exe -m pip install --upgrade cua
 | `cua_sandbox_stop`   | Destroy a sandbox                                |
 | `cua_sandbox_list`   | List active sandboxes                            |
 | `cua_screenshot`     | Capture a model-size screenshot                  |
-| `cua_click`          | Click at (x, y)                                  |
+| `cua_click`          | Click at (x, y), optionally holding modifiers    |
+| `cua_move`           | Move the pointer without clicking (hover)        |
+| `cua_drag`           | Drag from one point to another                   |
 | `cua_type`           | Type text                                        |
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |
 | `cua_scroll`         | Scroll at coordinates                            |
 
-See [docs/TOOLS.md](docs/TOOLS.md) for full schemas and examples.
+Each input tool returns a screenshot once the screen settles after the action, so the model sees the result without another turn; actions in one message run in order and stop at the first failure. See [docs/TOOLS.md](docs/TOOLS.md) for full schemas and examples.
 
 ## Skills
 
