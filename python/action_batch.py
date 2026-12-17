@@ -201,18 +201,20 @@ def _act(host: Host, request: ax_actions.ActRequest) -> str:
 		return ax_actions.perform(api, node, request)
 
 
-async def _find(host: Host, selector: ax_tree.Selector, element_id: str | None = None) -> list[ax_tree.Node]:
-	return await asyncio.to_thread(host.session.find, selector, host.app, element_id)
+async def _find(
+	host: Host, selector: ax_tree.Selector, element_id: str | None = None, *, itself: bool = False
+) -> list[ax_tree.Node]:
+	return await asyncio.to_thread(host.session.find, selector, host.app, element_id, itself=itself)
 
 
 async def _wait_for(host: Host, step: WaitFor, watch: Watch | None) -> str:
 	deadline = host.clock.now() + step.timeout_ms / 1000
 	shown = named(step.selector, step.element_id)
 	described = f"{shown}{' to go' if step.gone else ''}"
-	# An id names an element of the latest tree, so a dialog that came up since cannot be the one the wait plans for.
+	# An id names an element a tree listed before, so a dialog that came up since cannot be the one the wait plans for.
 	planned = None if step.gone or step.element_id is not None else step.selector
 	while True:
-		found = await _find(host, step.selector, step.element_id)
+		found = await _find(host, step.selector, step.element_id, itself=step.gone)
 		if bool(found) != step.gone:
 			return f"{shown} is gone" if step.gone else f"found {ax_tree.label(found[0])}"
 		if watch is not None and (opened := await watch.look(planned)) is not None:
@@ -232,7 +234,7 @@ async def _wait_screen(host: Host, step: WaitScreen, base: Look | None) -> Settl
 
 
 async def _expect(host: Host, step: Expect) -> str:
-	found = await _find(host, step.selector, step.element_id)
+	found = await _find(host, step.selector, step.element_id, itself=step.gone)
 	described = named(step.selector, step.element_id)
 	if step.gone:
 		if found:
@@ -242,7 +244,7 @@ async def _expect(host: Host, step: Expect) -> str:
 		return f"found {ax_tree.label(found[0])}"
 	selector = step.selector
 	near = [] if selector.value is None else await _find(host, ax_tree.Selector(selector.name, selector.role), step.element_id)
-	shows = "".join(f"; {ax_tree.label(node)} shows {ax_tree.quote(node.value or '')}" for node in near[:3])
+	shows = "".join(f"; {ax_tree.label(node)} shows {ax_tree.quote(ax_tree.shown(node) or '')}" for node in near[:3])
 	raise StepFailed(f"Expected {described}, but no element matches{shows}.")
 
 

@@ -1,8 +1,9 @@
 """Stable element ids, revisions and the text of the host's accessibility trees.
 
-cua_ui_tree lists elements as [eN] lines. Elements compare equal across reads, so an id keeps naming the same
-element from one snapshot to the next: a later snapshot can answer with only the lines that changed, and an
-action can check that an element still has the role and name it was listed with before acting on it.
+cua_ui_tree lists elements as [eN] lines. An id keeps naming the same element from one snapshot to the next, also
+once its app rebuilt it or a sheet hid it for a while (see ax_ids): a later snapshot can answer with only the lines
+that changed, and an action can check that an element still has the role and name it was listed with before acting
+on it.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from . import ax_tree, ax_walk
+from . import ax_ids, ax_tree, ax_walk
 from .ax_api import Api, AxCallError, Scope
 from .ax_tree import ElementError
 from .screen_geometry import Geometry
@@ -67,15 +68,6 @@ class Snapshot:
 		return len(self.nodes) < SPARSE_NODES or self.hollow > 0
 
 
-@dataclass(frozen=True, slots=True)
-class _Listed:
-	"""What an id was listed as: its element, and the role and name it must still have to be acted on."""
-
-	element: Any
-	role: str
-	name: str
-
-
 class AxSession:
 	"""The host's accessibility state across calls: element ids, recent revisions, and the app last read."""
 
@@ -83,11 +75,9 @@ class AxSession:
 		self._load = load
 		self._now = now
 		self._api: Api | None = None
-		self._ids: dict[Any, str] = {}
-		self._listed: dict[str, _Listed] = {}
+		self._ids = ax_ids.Ids()
 		self._history: dict[int, dict[str, str]] = {}
 		self._revision = 0
-		self._next_id = 1
 		self.app: str | None = None
 
 	@property
@@ -116,7 +106,7 @@ class AxSession:
 		with api.pool():
 			scope = api.scope(app)
 			walk = ax_walk.walk(api, scope.roots, limits, self._now, scope.focus)
-		nodes = self._publish(walk.nodes)
+		nodes = self._ids.publish(scope, walk.nodes)
 		place = _placer(geometry)
 		lines = {element_id: ax_tree.line(node, element_id, place) for element_id, node in nodes.items()}
 		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None, walk.hollow)
@@ -149,25 +139,29 @@ class AxSession:
 		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision}
 
 	def resolve(self, target: str | ax_tree.Selector, app: str | None) -> ax_tree.Node:
-		"""The element an action means, read now: a listed id that still has its role and name, or the one match."""
+		"""The element an action means, read now: the one an id names if it still has its role and name, or the one
+		match."""
 		api = self.api
 		with api.pool():
 			match target:
 				case str() as element_id:
-					return self._listed_node(api, element_id)
+					return self._listed_node(api, element_id, app)
 				case ax_tree.Selector() as selector:
 					return self._only_match(api, selector, app)
 
-	def find(self, selector: ax_tree.Selector, app: str | None, element_id: str | None = None) -> list[ax_tree.Node]:
+	def find(
+		self, selector: ax_tree.Selector, app: str | None, element_id: str | None = None, *, itself: bool = False
+	) -> list[ax_tree.Node]:
 		"""The elements of the app's window (the frontmost app's when None) that a selector matches, read now; with an
-		id, only the element the latest tree listed as it."""
-		listed = None if element_id is None else self._listed.get(element_id)
-		if element_id is not None and listed is None:
-			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
+		id, only the element it names: the one it was listed as or, unless itself, the one rebuilt in its place."""
+		listed = None if element_id is None else self._listed(element_id)
 		api = self.api
 		with api.pool():
-			found = self._find(api, selector, app)
-		return found if listed is None else [node for node in found if node.element == listed.element]
+			scope, nodes = self._walk(api, app)
+		if listed is not None:
+			found = ax_ids.locate(listed, scope, nodes, itself=itself)
+			nodes = () if found is None else (found,)
+		return [node for node in nodes if selector.matches(node)]
 
 	def peek(self, app: str | None) -> Scope:
 		"""Which window of the app (the frontmost app's when None) has the focus now, without reading its elements."""
@@ -184,26 +178,14 @@ class AxSession:
 		named = [app for app in apps if app and re.search(rf"(?<![^\W_]){re.escape(app)}(?![^\W_])", text)]
 		return named[0] if len(named) == 1 else None
 
-	def _find(self, api: Api, selector: ax_tree.Selector, app: str | None) -> list[ax_tree.Node]:
+	def _walk(self, api: Api, app: str | None) -> tuple[Scope, tuple[ax_tree.Node, ...]]:
 		scope = api.scope(app)
-		walk = ax_walk.walk(api, scope.roots, ax_walk.Limits(), self._now, scope.focus)
-		return [node for node in walk.nodes if selector.matches(node)]
+		return scope, ax_walk.walk(api, scope.roots, ax_walk.Limits(), self._now, scope.focus).nodes
 
-	def _publish(self, nodes: tuple[ax_tree.Node, ...]) -> dict[str, ax_tree.Node]:
-		"""Give each listed element its id: the one it had last time, else a new one; ids are never reused."""
-		ids: dict[Any, str] = {}
-		listed: dict[str, ax_tree.Node] = {}
-		for node in nodes:
-			if node.element in ids:
-				continue
-			element_id = self._ids.get(node.element)
-			if element_id is None:
-				element_id = f"e{self._next_id}"
-				self._next_id += 1
-			ids[node.element] = element_id
-			listed[element_id] = node
-		self._ids = ids
-		self._listed = {element_id: _Listed(node.element, node.role, node.name) for element_id, node in listed.items()}
+	def _listed(self, element_id: str) -> ax_ids.Listed:
+		listed = self._ids.get(element_id)
+		if listed is None:
+			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
 		return listed
 
 	def _remember(self, lines: dict[str, str]) -> int:
@@ -214,22 +196,31 @@ class AxSession:
 			self._history.pop(self._revision - HISTORY, None)
 		return self._revision
 
-	def _listed_node(self, api: Api, element_id: str) -> ax_tree.Node:
-		listed = self._listed.get(element_id)
-		if listed is None:
-			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
+	def _listed_node(self, api: Api, element_id: str, app: str | None) -> ax_tree.Node:
+		"""While the latest tree lists an id, its element read as it is; once that cannot be read or another tree came
+		since, the element of the window now that the id names (see ax_ids.locate)."""
+		listed = self._listed(element_id)
 		was = f"{listed.role} {ax_tree.quote(listed.name)}" if listed.name else listed.role
-		try:
-			node = ax_tree.describe(api, listed.element)
-		except AxCallError as error:
-			raise ElementError(f"{element_id} ({was}) cannot be read any more ({error}); call cua_ui_tree again.") from error
+		unread: AxCallError | None = None
+		node = None
+		if element_id in self._ids.latest:
+			try:
+				node = ax_tree.describe(api, listed.element)
+			except AxCallError as error:
+				unread = error
+		if node is None:
+			node = ax_ids.locate(listed, *self._walk(api, app))
+		if node is None and unread is not None:
+			raise ElementError(f"{element_id} ({was}) cannot be read any more ({unread}); call cua_ui_tree again.") from unread
+		if node is None:
+			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
 		if (node.role, node.name) != (listed.role, listed.name):
 			raise ElementError(f"{element_id} was {was} but is now {ax_tree.label(node)}; call cua_ui_tree again.")
 		return node
 
 	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:
 		"""The one element a selector means; an exact name match wins over names that only contain it."""
-		found = self._find(api, selector, app)
+		found = [node for node in self._walk(api, app)[1] if selector.matches(node)]
 		exact = [node for node in found if selector.name is not None and ax_tree.fold(node.name) == ax_tree.fold(selector.name)]
 		chosen = exact if len(exact) == 1 else found
 		if len(chosen) == 1:
@@ -245,7 +236,7 @@ def text_param(value: Any) -> str | None:
 
 
 def element_target(params: Mapping[str, Any]) -> str | ax_tree.Selector:
-	"""The element a step names: an id from the latest tree, or a name and/or role resolved when the step runs."""
+	"""The element a step names: an id from a tree, or a name and/or role resolved when the step runs."""
 	element_id = text_param(params.get("id"))
 	selector = ax_tree.Selector(name=text_param(params.get("name")), role=text_param(params.get("role")))
 	if (element_id is None) == (selector == ax_tree.Selector()):

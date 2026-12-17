@@ -62,7 +62,8 @@ class ElementError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Node:
-	"""One element as a line shows it: frame in target points, value as shown, and a row's place in its list."""
+	"""One element as a line shows it: frame in target points, value as shown, and a row's place in its list; and what
+	tells it apart once its app rebuilds it (see ax_ids): the id its app gave it, and its own title or description."""
 
 	element: Any
 	role: str
@@ -74,6 +75,8 @@ class Node:
 	flags: tuple[str, ...]
 	path: tuple[int, ...]
 	index: int | None = None
+	identifier: str = ""
+	title: str = ""
 
 	@property
 	def shown_role(self) -> str:
@@ -87,7 +90,8 @@ class Node:
 
 @dataclass(frozen=True, slots=True)
 class Selector:
-	"""Listed elements by name (contained, any case), role (AX prefix optional) and exact value; all given must match."""
+	"""Listed elements by name (contained, any case), role (AX prefix optional) and exactly what they show (see
+	shown); all given must match."""
 
 	name: str | None = None
 	role: str | None = None
@@ -97,7 +101,7 @@ class Selector:
 		return (
 			(self.role is None or _bare(self.role) in (_bare(node.role), _bare(node.subrole)))
 			and (self.name is None or fold(self.name) in fold(node.name))
-			and (self.value is None or node.value == self.value)
+			and (self.value is None or shown(node) == self.value)
 		)
 
 	def describe(self) -> str:
@@ -138,6 +142,8 @@ def to_node(
 		flags=tuple(flag for flag, on in flags if on),
 		path=path,
 		index=index + 1 if role in ROW_ROLES and isinstance(index, int) else None,
+		identifier=_identifier(values),
+		title=_clean(values.get("AXTitle")) or _clean(values.get("AXDescription")),
 	)
 
 
@@ -172,6 +178,11 @@ def label(node: Node) -> str:
 	return f"{shown} {quote(node.name)}" if node.name else shown
 
 
+def shown(node: Node) -> str | None:
+	"""What a check by value compares: the value; an element that holds none, as a row, button or text, shows its name."""
+	return node.value if node.value is not None or node.role in VALUE_ROLES else node.name
+
+
 def mentions(node: Node, query: str) -> bool:
 	"""Whether a query names the node: its role, name, value or tooltip contains it, in any case."""
 	text = " ".join((node.role, node.subrole, node.name, node.value or "", node.help))
@@ -203,13 +214,17 @@ def _name(reader: Reader, role: str, values: dict[str, Any]) -> str:
 			return text
 	if role in TEXT_ROLES:
 		return _clean(values.get("AXValue"))
-	identifier = _clean(values.get("AXIdentifier"))
-	# AppKit numbers its own views "_NS:123"; only identifiers an app chose say what an element is.
-	named = _clean(values.get("AXPlaceholderValue")) or ("" if identifier.startswith("_NS:") else identifier)
+	named = _clean(values.get("AXPlaceholderValue")) or _identifier(values)
 	if named or not values.get("AXSubrole") or (role not in PRESS_ROLES and role not in VALUE_ROLES):
 		return named
 	# A standard control without a label is named by what its subrole is: "close button", "search text field".
 	return _clean(values.get("AXRoleDescription"))
+
+
+def _identifier(values: dict[str, Any]) -> str:
+	"""The developer id an app gave the element. AppKit numbers its own views "_NS:123", which says nothing about them."""
+	identifier = _clean(values.get("AXIdentifier"))
+	return "" if identifier.startswith("_NS:") else identifier
 
 
 def find_under(

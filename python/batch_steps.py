@@ -134,7 +134,7 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 
 
 def _check(raw: Mapping[str, Any]) -> tuple[ax_tree.Selector, str | None]:
-	"""What a wait or check looks for: an element by its id from the latest tree, or by name, role and/or value; an id
+	"""What a wait or check looks for: an element by its id from a tree, or by name, role and/or value; an id
 	may come with the value the element must show."""
 	value = raw.get("value")
 	selector = ax_tree.Selector(text_param(raw.get("name")), text_param(raw.get("role")), value if isinstance(value, str) else None)
