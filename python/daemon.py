@@ -17,33 +17,30 @@ from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK
 import importlib
-import importlib.util
 import json
 import os
 import sys
 import threading
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from types import ModuleType
 from typing import Any
 
 
-def _load_sibling(name: str) -> ModuleType:
-	"""Import a module shipped next to this file, whether it runs as a script or is loaded by path."""
-	path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
-	spec = importlib.util.spec_from_file_location(f"pi_cua_{name}", path)
-	assert spec is not None and spec.loader is not None
-	module = importlib.util.module_from_spec(spec)
-	# dataclasses resolve string annotations through sys.modules, so register before executing.
-	sys.modules[spec.name] = module
-	spec.loader.exec_module(module)
-	return module
+def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
+	"""Import the modules shipped next to this file, whether it runs as a script or is loaded by path.
+
+	They load as the pi_cua package, so they import one another relatively without this directory on sys.path.
+	"""
+	package = ModuleType("pi_cua")
+	package.__path__ = [os.path.dirname(os.path.abspath(__file__))]
+	sys.modules.setdefault("pi_cua", package)
+	return tuple(importlib.import_module(f"pi_cua.{name}") for name in names)
 
 
-input_actions = _load_sibling("input_actions")
-screen_capture = _load_sibling("screen_capture")
-screen_settle = _load_sibling("screen_settle")
-screen_sources = _load_sibling("screen_sources")
+input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
+	"input_actions", "screen_capture", "screen_settle", "screen_sources"
+)
 
 DAEMON_VERSION = "0.2.0"
 
@@ -158,6 +155,7 @@ class Daemon:
 		self._localhost: Any | None = None
 		self._sandbox_meta: dict[str, dict[str, Any]] = {}
 		self._screens = screen_capture.ScreenCapture(_log, screen_sources.discover_local_sources)
+		self._clock = screen_settle.MONOTONIC
 		self._lock: asyncio.Lock | None = None
 		self._stop: asyncio.Event | None = None
 
@@ -260,11 +258,6 @@ class Daemon:
 			)
 		return {"sandboxes": entries}
 
-	def _target_point(self, params: dict[str, Any], x: Any, y: Any) -> tuple[int, int]:
-		"""Pixel coordinates from the target's latest screenshot, mapped to the target's own coordinates."""
-		key = _target_key(params.get("target_kind"), params.get("target_name"))
-		return self._screens.to_target(key, int(x), int(y))
-
 	async def handle_screenshot(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		kind = params.get("target_kind")
@@ -280,63 +273,67 @@ class Daemon:
 			return {"ok": True}
 		kind = params.get("target_kind")
 		key = _target_key(kind, params.get("target_name"))
+		look = self._looker(key, target, kind)
+		before = await look()
+		await action()
+		try:
+			settled = await screen_settle.settle(look, before, self._clock)
+		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the action already ran, so it must not be reported as failed
+			message = f"{type(error).__name__}: {error}"
+			_log("warning", f"Screenshot after the action failed: {message}")
+			return {"ok": True, "screenshot_error": message}
+		return {"ok": True, "screenshot": self._shown(key, settled)}
+
+	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("click", params)
+
+	async def handle_move(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("move", params)
+
+	async def handle_drag(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("drag", params)
+
+	async def handle_type(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("type", params)
+
+	async def handle_key(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("key", params)
+
+	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("scroll", params)
+
+	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
+		target = await self._resolve_target(params)
+		key = _target_key(params.get("target_kind"), params.get("target_name"))
+		return await self._act(params, target, self._input_parser(key, target)(kind, params))
+
+	def _input_parser(self, key: str, target: Any) -> Callable[[str, Mapping[str, Any]], Callable[[], Awaitable[None]]]:
+		"""Parse input requests for a target, mapping their pixels through its latest screenshot."""
+
+		def parse(kind: str, request: Mapping[str, Any]) -> Callable[[], Awaitable[None]]:
+			action = input_actions.request(kind, request, lambda x, y: self._screens.to_target(key, x, y))
+			return lambda: action(target)
+
+		return parse
+
+	def _looker(self, key: str, target: Any, kind: Any) -> Callable[[], Awaitable[Any]]:
+		"""Look at a target's screen, with the cells settling compares, without changing how later clicks map."""
 
 		async def look() -> Any:
 			frame = await self._screens.peek(key, target, localhost=kind == "localhost")
 			return screen_settle.Look(frame, screen_settle.cells_of(frame.data))
 
-		before = await look()
-		await action()
-		try:
-			settled = await screen_settle.settle(look, before)
-		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the action already ran, so it must not be reported as failed
-			message = f"{type(error).__name__}: {error}"
-			_log("warning", f"Screenshot after the action failed: {message}")
-			return {"ok": True, "screenshot_error": message}
-		frame = settled.look.frame
-		self._screens.remember(key, frame)
-		return {
-			"ok": True,
-			"screenshot": {**frame.to_result(), "settle": settled.outcome, "settle_ms": round(settled.elapsed_ms)},
-		}
+		return look
 
-	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		request = input_actions.Click(
-			point=self._target_point(params, params["x"], params["y"]),
-			button=input_actions.parse_button(str(params.get("button", "left"))),
-			clicks=int(params.get("clicks", 1)),
-			modifiers=tuple(str(key) for key in params.get("modifiers") or ()),
-		)
-		return await self._act(params, target, lambda: input_actions.click(target, request))
-
-	async def handle_move(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		point = self._target_point(params, params["x"], params["y"])
-		return await self._act(params, target, lambda: input_actions.move(target, point))
-
-	async def handle_drag(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		start = self._target_point(params, params["from_x"], params["from_y"])
-		end = self._target_point(params, params["to_x"], params["to_y"])
-		return await self._act(params, target, lambda: input_actions.drag(target, start, end))
-
-	async def handle_type(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		text = str(params["text"])
-		return await self._act(params, target, lambda: input_actions.type_text(target, text))
-
-	async def handle_key(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		keys = params["keys"]
-		chords = [str(chord) for chord in (keys if isinstance(keys, list) else [keys])]
-		return await self._act(params, target, lambda: input_actions.press(target, chords))
-
-	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		point = self._target_point(params, params["x"], params["y"])
-		delta = (int(params.get("scroll_x", params.get("dx", 0))), int(params.get("scroll_y", params.get("dy", 0))))
-		return await self._act(params, target, lambda: input_actions.scroll(target, point, delta))
+	def _shown(self, key: str, screen: Any) -> dict[str, Any]:
+		"""The screenshot result of a look shown to the model, settled or not; later clicks map through it."""
+		settled = isinstance(screen, screen_settle.Settled)
+		look = screen.look if settled else screen
+		self._screens.remember(key, look.frame)
+		result = dict(look.frame.to_result())
+		if settled:
+			result.update(settle=screen.outcome, settle_ms=round(screen.elapsed_ms))
+		return result
 
 	async def handle_shell(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)

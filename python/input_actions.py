@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK - the daemon runs on asyncio and stays dependency-free aside from cua
 import inspect
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal, NoReturn
 
 Button = Literal["left", "right", "middle"]
 Point = tuple[int, int]
+ToTarget = Callable[[int, int], Point]
 
 # Apps start a drag only after seeing the pointer move with the button held, so a drag moves in
 # steps and pauses after the press and before the release.
@@ -69,6 +70,43 @@ def split_chord(chord: str) -> list[str]:
 	if not keys:
 		raise KeyChordError(chord)
 	return keys
+
+
+def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> Callable[[Any], Awaitable[None]]:
+	"""Parse one input request (a tool call or a batch step) into an action to run on a target.
+
+	Pixels are mapped through to_target and chords are split here, so a bad coordinate or chord fails before
+	anything runs.
+	"""
+
+	def point(x: str, y: str) -> Point:
+		return to_target(int(params[x]), int(params[y]))
+
+	match kind:
+		case "click":
+			modifiers = tuple(str(key) for key in params.get("modifiers") or ())
+			button = parse_button(str(params.get("button", "left")))
+			clicked = Click(point("x", "y"), button, int(params.get("clicks", 1)), modifiers)
+			return lambda target: click(target, clicked)
+		case "move":
+			moved = point("x", "y")
+			return lambda target: move(target, moved)
+		case "drag":
+			start, end = point("from_x", "from_y"), point("to_x", "to_y")
+			return lambda target: drag(target, start, end)
+		case "type":
+			text = str(params["text"])
+			return lambda target: type_text(target, text)
+		case "key":
+			keys = params["keys"]
+			chords = [split_chord(str(chord)) for chord in (keys if isinstance(keys, list) else [keys])]
+			return lambda target: press(target, chords)
+		case "scroll":
+			at = point("x", "y")
+			delta = (int(params.get("scroll_x", params.get("dx", 0))), int(params.get("scroll_y", params.get("dy", 0))))
+			return lambda target: scroll(target, at, delta)
+		case _:
+			raise ValueError(f"Unknown input action {kind!r}.")
 
 
 async def click(target: Any, request: Click) -> None:
@@ -151,10 +189,10 @@ async def type_text(target: Any, text: str) -> None:
 	await _maybe_await(_keyboard(target).type(text))
 
 
-async def press(target: Any, chords: Sequence[str]) -> None:
-	"""Press each chord in order; every chord is checked before any key goes down."""
+async def press(target: Any, chords: Sequence[Sequence[str]]) -> None:
+	"""Press each chord's keys together, one chord after another."""
 	keyboard = _keyboard(target)
-	for keys in [split_chord(chord) for chord in chords]:
+	for keys in [list(chord) for chord in chords]:
 		if hasattr(keyboard, "keypress"):
 			await _maybe_await(keyboard.keypress(keys))
 		elif hasattr(keyboard, "hotkey"):
