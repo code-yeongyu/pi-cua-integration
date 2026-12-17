@@ -39,8 +39,11 @@ def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
 	return tuple(importlib.import_module(f"pi_cua.{name}") for name in names)
 
 
-action_batch, ax_api, ax_session, input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
-	"action_batch", "ax_api", "ax_session", "input_actions", "screen_capture", "screen_settle", "screen_sources"
+action_batch, ax_api, ax_session, host_pointer, input_actions, screen_capture, screen_settle, screen_sources = (
+	_import_siblings(
+		"action_batch", "ax_api", "ax_session", "host_pointer", "input_actions",
+		"screen_capture", "screen_settle", "screen_sources",
+	)
 )
 
 DAEMON_VERSION = "0.2.0"
@@ -187,6 +190,7 @@ class Daemon:
 		self._screens = screen_capture.ScreenCapture(_log, screen_sources.discover_local_sources)
 		self._ax = ax_session.AxSession(ax_api.load)
 		self._clock = screen_settle.MONOTONIC
+		self._where = host_pointer.location
 		self._lock: asyncio.Lock | None = None
 		self._stop: asyncio.Event | None = None
 
@@ -347,12 +351,20 @@ class Daemon:
 		target = await self._resolve_target(params)
 		kind = params.get("target_kind")
 		key = _target_key(kind, params.get("target_name"))
+		device = self._device(kind, target)
 		plan = action_batch.parse(
-			params, self._input_parser(key, target), on_host=kind == "localhost", tree_seen=self._ax.revision is not None
+			params, self._input_parser(key, device), on_host=kind == "localhost", tree_seen=self._ax.revision is not None
 		)
 		geometry = await self._ax_geometry(target) if plan.tree else None
 		app = ax_session.text_param(params.get("app")) or self._ax.app
-		host = action_batch.Host(self._looker(key, target, kind), self._ax, app, geometry, self._clock)
+		host = action_batch.Host(
+			look=self._looker(key, target, kind),
+			session=self._ax,
+			app=app,
+			geometry=geometry,
+			clock=self._clock,
+			device=device,
+		)
 		outcome = await action_batch.run(plan, host)
 		result: dict[str, Any] = {"steps": outcome.log, **outcome.errors}
 		if outcome.tree is not None:
@@ -364,14 +376,19 @@ class Daemon:
 	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		key = _target_key(params.get("target_kind"), params.get("target_name"))
-		return await self._act(params, target, self._input_parser(key, target)(kind, params))
+		device = self._device(params.get("target_kind"), target)
+		return await self._act(params, target, self._input_parser(key, device)(kind, params))
 
-	def _input_parser(self, key: str, target: Any) -> Callable[[str, Mapping[str, Any]], Callable[[], Awaitable[None]]]:
+	def _device(self, kind: Any, target: Any) -> Any:
+		"""A target's input; on the host, presses wait until the pointer reads where they go."""
+		return input_actions.Device(target, self._where if kind == "localhost" else None)
+
+	def _input_parser(self, key: str, device: Any) -> Callable[[str, Mapping[str, Any]], Callable[[], Awaitable[None]]]:
 		"""Parse input requests for a target, mapping their pixels through its latest screenshot."""
 
 		def parse(kind: str, request: Mapping[str, Any]) -> Callable[[], Awaitable[None]]:
 			action = input_actions.request(kind, request, lambda x, y: self._screens.to_target(key, x, y))
-			return lambda: action(target)
+			return lambda: action(device)
 
 		return parse
 

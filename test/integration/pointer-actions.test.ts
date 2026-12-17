@@ -29,39 +29,62 @@ class LeftDisplay:
 		span = (1800, 1169)
 		return FakeImage(fit(*span)), (-1800, -200), span
 
-def daemon_for(target):
+def daemon_for(target, where=lambda: None):
 	class TestDaemon(daemon.Daemon):
 		def __init__(self):
 			super().__init__()
 			self._screens = capture.ScreenCapture(lambda level, message: None, lambda: ([LeftDisplay()], []))
+			self._where = where
 
 		async def _resolve_target(self, params):
 			return target
 
 	return TestDaemon()
 
+class LaggingHost:
+	"""cua on the host: a move takes effect a few reads later, and a press lands where the pointer reads then."""
+
+	def __init__(self):
+		self.mouse = self
+		self.at = (0, 0)
+		self.sent = (0, 0)
+		self.reads = 0
+
+	def where(self):
+		self.reads += 1
+		if self.reads >= 3:
+			self.at = self.sent
+		return self.at
+
+	def send(self, x, y):
+		self.sent, self.reads = (x, y), 0
+
+	async def move(self, x, y):
+		self.send(x, y)
+		events.append(["move", x, y])
+
+	async def click(self, x, y, button="left"):
+		self.send(x, y)
+		events.append(["click", *self.at])
+
+	async def mouse_down(self, x, y, button="left"):
+		self.send(x, y)
+		events.append(["down", *self.at])
+
+	async def mouse_up(self, x, y, button="left"):
+		self.send(x, y)
+		events.append(["up", *self.at])
+
 localhost = {"target_kind": "localhost"}
 `;
 
 describe("python daemon pointer actions", () => {
-	it("#given a screenshot of a display at a negative origin #when the model drags between two of its pixels #then the button goes down at the start, moves there in steps and comes up at the end", async () => {
+	it("#given a host pointer that reads a move only a moment later and a display at a negative origin #when the model drags between two of its pixels #then the button goes down at the start and comes up at the end, each once the pointer reads there", async () => {
 		// given
 		const source = `${LOAD_DAEMON}
-class FakeMouse:
-	async def mouse_down(self, x, y, button="left"):
-		events.append(["down", x, y])
-
-	async def move(self, x, y):
-		events.append(["move", x, y])
-
-	async def mouse_up(self, x, y, button="left"):
-		events.append(["up", x, y])
-
-class FakeHost:
-	mouse = FakeMouse()
-
 async def main():
-	test_daemon = daemon_for(FakeHost())
+	host = LaggingHost()
+	test_daemon = daemon_for(host, host.where)
 	await test_daemon.handle_screenshot(localhost)
 	await test_daemon.handle_drag({**localhost, "from_x": 0, "from_y": 0, "to_x": 1279, "to_y": 830})
 	print(json.dumps(events))
@@ -71,12 +94,36 @@ asyncio.run(main())
 		// when
 		const events = (await runPythonSnippet(source)) as Array<[string, number, number]>;
 		// then
-		const moves = events.slice(1, -1);
-		expect(events[0]).toEqual(["down", -1800, -200]);
+		const steps = events.slice(2, -1);
+		expect(events.slice(0, 2)).toEqual([
+			["move", -1800, -200],
+			["down", -1800, -200],
+		]);
 		expect(events.at(-1)).toEqual(["up", -1, 968]);
-		expect(moves.length).toBeGreaterThan(1);
-		expect(moves.every(([kind]) => kind === "move")).toBe(true);
-		expect(moves.at(-1)).toEqual(["move", -1, 968]);
+		expect(steps.length).toBeGreaterThan(1);
+		expect(steps.every(([kind]) => kind === "move")).toBe(true);
+		expect(steps.at(-1)).toEqual(["move", -1, 968]);
+	});
+
+	it("#given a host pointer that reads a move only a moment later #when the model clicks away from the pointer #then the pointer goes there first and the click lands there", async () => {
+		// given
+		const source = `${LOAD_DAEMON}
+async def main():
+	host = LaggingHost()
+	test_daemon = daemon_for(host, host.where)
+	await test_daemon.handle_screenshot(localhost)
+	await test_daemon.handle_click({**localhost, "x": 640, "y": 400})
+	print(json.dumps(events))
+
+asyncio.run(main())
+`;
+		// when
+		const result = await runPythonSnippet(source);
+		// then
+		expect(result).toEqual([
+			["move", -900, 363],
+			["click", -900, 363],
+		]);
 	});
 
 	it("#given a target mouse that can only drag in one call #when dragging #then it drags once from the start to the end", async () => {

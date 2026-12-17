@@ -1,7 +1,7 @@
 /**
  * Python that loads the daemon with a fake accessibility API, a fake host and a fake clock, so nothing reaches the
- * real desktop and no step waits in real time. The latest screenshot covers 2560x1662 points at 1280x831 pixels,
- * so a point (x, y) shows at pixel (x // 2, y // 2).
+ * real desktop or reads the real pointer, and no wait takes real time. The latest screenshot covers 2560x1662
+ * points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2).
  */
 export const AX_FAKES = `
 import asyncio
@@ -100,17 +100,19 @@ def screen(changed=()):
 		cells[cell] = 200
 	return bytes(cells)
 
-def host_daemon(ax, screens=()):
+def host_daemon(ax, screens=(), host=None):
 	class TestDaemon(daemon.Daemon):
 		def __init__(self):
 			super().__init__()
 			self._ax = daemon.ax_session.AxSession(lambda: ax)
 			self._clock = FakeClock()
 			self._screens.remember("localhost:", frame("seen"))
+			self.host = host or FakeHost()
+			self._where = getattr(self.host, "where", lambda: None)
 			self.looks = 0
 
 		async def _resolve_target(self, params):
-			return FakeHost()
+			return self.host
 
 		def _looker(self, key, target, kind):
 			async def look():

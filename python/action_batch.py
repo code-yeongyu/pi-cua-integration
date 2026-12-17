@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from . import ax_actions, ax_tree, screen_settle
+from . import ax_actions, ax_tree, input_actions, screen_settle
 from .ax_api import AxUnavailableError
 from .ax_session import AxSession, Snapshot, text_param
 from .input_actions import assert_never
@@ -75,13 +75,14 @@ class Plan:
 
 @dataclass(frozen=True, slots=True)
 class Host:
-	"""What a batch runs against: the target's screen, the host's accessibility, the app to read, and time."""
+	"""What a batch runs against: the target's screen and input, the host's accessibility, the app to read, and time."""
 
 	look: Callable[[], Awaitable[Look]]
 	session: AxSession
 	app: str | None
 	geometry: Geometry | None
 	clock: screen_settle.Clock
+	device: input_actions.Device
 
 
 @dataclass(frozen=True, slots=True)

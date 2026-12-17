@@ -3,12 +3,18 @@
 Points are in the target's own coordinates; the daemon maps screenshot pixels
 before calling in. cua versions differ in which mouse and keyboard methods they
 offer, so each action uses the methods the target has.
+
+cua presses where its input backend reads the pointer at that moment, and on the
+host that reading trails a move posted just before (pynput sets the position,
+then reads it back to build the press). So a press first sends the pointer to its
+point and, where the pointer can be read, waits until it reads there.
 """
 
 from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK - the daemon runs on asyncio and stays dependency-free aside from cua
 import inspect
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal, NoReturn
@@ -16,12 +22,40 @@ from typing import Any, Final, Literal, NoReturn
 Button = Literal["left", "right", "middle"]
 Point = tuple[int, int]
 ToTarget = Callable[[int, int], Point]
+Where = Callable[[], tuple[float, float] | None]
 
-# Apps start a drag only after seeing the pointer move with the button held, so a drag moves in
-# steps and pauses after the press and before the release.
-DRAG_STEPS: Final = 10
-DRAG_STEP_S: Final = 0.015
-DRAG_HOLD_S: Final = 0.05
+# A press waits at most this long for the pointer to read where it was sent, looking this often.
+ARRIVE_CAP_S: Final = 0.1
+ARRIVE_POLL_S: Final = 0.002
+
+
+@dataclass(frozen=True, slots=True)
+class Pace:
+	"""How a drag moves: how long the button is held still, in how many steps it moves, and the pause before release.
+
+	Apps start a drag only after the pointer moves with the button held, and a drop target takes the place the
+	pointer rests on, so a drag holds still after the press and before the release.
+	"""
+
+	hold_s: float
+	steps: int
+	step_s: float
+	dwell_s: float
+
+
+BRISK: Final = Pace(hold_s=0.03, steps=5, step_s=0.01, dwell_s=0.04)
+CAREFUL: Final = Pace(hold_s=0.1, steps=10, step_s=0.015, dwell_s=0.1)
+
+
+@dataclass(frozen=True, slots=True)
+class Device:
+	"""A target to send input to, and where its pointer is when that can be read (on the host), else None."""
+
+	target: Any
+	where: Where | None = None
+
+
+Action = Callable[[Device], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +66,15 @@ class Click:
 	button: Button
 	clicks: int
 	modifiers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Drag:
+	"""A drag request: press at start, move to end at a pace, and release there."""
+
+	start: Point
+	end: Point
+	pace: Pace = BRISK
 
 
 class TargetInputError(RuntimeError):
@@ -72,7 +115,7 @@ def split_chord(chord: str) -> list[str]:
 	return keys
 
 
-def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> Callable[[Any], Awaitable[None]]:
+def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> Action:
 	"""Parse one input request (a tool call or a batch step) into an action to run on a target.
 
 	Pixels are mapped through to_target and chords are split here, so a bad coordinate or chord fails before
@@ -87,35 +130,36 @@ def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> Callab
 			modifiers = tuple(str(key) for key in params.get("modifiers") or ())
 			button = parse_button(str(params.get("button", "left")))
 			clicked = Click(point("x", "y"), button, int(params.get("clicks", 1)), modifiers)
-			return lambda target: click(target, clicked)
+			return lambda device: click(device, clicked)
 		case "move":
 			moved = point("x", "y")
-			return lambda target: move(target, moved)
+			return lambda device: move(device, moved)
 		case "drag":
-			start, end = point("from_x", "from_y"), point("to_x", "to_y")
-			return lambda target: drag(target, start, end)
+			dragged = Drag(point("from_x", "from_y"), point("to_x", "to_y"))
+			return lambda device: drag(device, dragged)
 		case "type":
 			text = str(params["text"])
-			return lambda target: type_text(target, text)
+			return lambda device: type_text(device, text)
 		case "key":
 			keys = params["keys"]
 			chords = [split_chord(str(chord)) for chord in (keys if isinstance(keys, list) else [keys])]
-			return lambda target: press(target, chords)
+			return lambda device: press(device, chords)
 		case "scroll":
 			at = point("x", "y")
 			delta = (int(params.get("scroll_x", params.get("dx", 0))), int(params.get("scroll_y", params.get("dy", 0))))
-			return lambda target: scroll(target, at, delta)
+			return lambda device: scroll(device, at, delta)
 		case _:
 			raise ValueError(f"Unknown input action {kind!r}.")
 
 
-async def click(target: Any, request: Click) -> None:
-	"""Click, holding the request's modifier keys down until the click is done."""
-	mouse = _mouse(target)
+async def click(device: Device, request: Click) -> None:
+	"""Click once the pointer is there, holding the request's modifier keys down until the click is done."""
+	mouse = _mouse(device.target)
+	await _reach(device, mouse, request.point)
 	if not request.modifiers:
 		await _click(mouse, request)
 		return
-	keyboard = _keyboard(target)
+	keyboard = _keyboard(device.target)
 	if not (hasattr(keyboard, "key_down") and hasattr(keyboard, "key_up")):
 		raise TargetInputError("keyboard key_down/key_up methods to hold modifier keys")
 	held: list[str] = []
@@ -129,17 +173,19 @@ async def click(target: Any, request: Click) -> None:
 			await _maybe_await(keyboard.key_up(key))
 
 
-async def move(target: Any, point: Point) -> None:
+async def move(device: Device, point: Point) -> None:
 	"""Move the pointer without pressing a button, so hover effects show."""
-	mouse = _mouse(target)
+	mouse = _mouse(device.target)
 	if not hasattr(mouse, "move"):
 		raise TargetInputError(".mouse.move method")
 	await _maybe_await(mouse.move(*point))
 
 
-async def drag(target: Any, start: Point, end: Point) -> None:
+async def drag(device: Device, request: Drag) -> None:
 	"""Press the left button at start, move to end in steps, and release there."""
-	mouse = _mouse(target)
+	mouse = _mouse(device.target)
+	start, end, pace = request.start, request.end, request.pace
+	await _reach(device, mouse, start)
 	if not all(hasattr(mouse, name) for name in ("mouse_down", "move", "mouse_up")):
 		if not hasattr(mouse, "drag"):
 			raise TargetInputError(".mouse.drag method or mouse_down/move/mouse_up methods")
@@ -147,11 +193,14 @@ async def drag(target: Any, start: Point, end: Point) -> None:
 		return
 	await _maybe_await(mouse.mouse_down(*start))
 	try:
-		await asyncio.sleep(DRAG_HOLD_S)
-		for point in _path(start, end):
+		await asyncio.sleep(pace.hold_s)
+		for step, point in enumerate(_path(start, end, pace.steps)):
+			if step:
+				await asyncio.sleep(pace.step_s)
 			await _maybe_await(mouse.move(*point))
-			await asyncio.sleep(DRAG_STEP_S)
-		await asyncio.sleep(DRAG_HOLD_S)
+		# The release, like the press, goes where the pointer reads, so the last step must land first.
+		await _arrive(device, end)
+		await asyncio.sleep(pace.dwell_s)
 	finally:
 		await _maybe_await(mouse.mouse_up(*end))
 
@@ -178,20 +227,22 @@ async def _click(mouse: Any, request: Click) -> None:
 				assert_never(unreachable)
 
 
-async def scroll(target: Any, point: Point, delta: Point) -> None:
-	mouse = _mouse(target)
+async def scroll(device: Device, point: Point, delta: Point) -> None:
+	"""Scroll at point; the wheel turns wherever the pointer is, so it goes there first."""
+	mouse = _mouse(device.target)
 	if not hasattr(mouse, "scroll"):
 		raise TargetInputError(".mouse.scroll method")
+	await _reach(device, mouse, point)
 	await _maybe_await(mouse.scroll(*point, *delta))
 
 
-async def type_text(target: Any, text: str) -> None:
-	await _maybe_await(_keyboard(target).type(text))
+async def type_text(device: Device, text: str) -> None:
+	await _maybe_await(_keyboard(device.target).type(text))
 
 
-async def press(target: Any, chords: Sequence[Sequence[str]]) -> None:
+async def press(device: Device, chords: Sequence[Sequence[str]]) -> None:
 	"""Press each chord's keys together, one chord after another."""
-	keyboard = _keyboard(target)
+	keyboard = _keyboard(device.target)
 	for keys in [list(chord) for chord in chords]:
 		if hasattr(keyboard, "keypress"):
 			await _maybe_await(keyboard.keypress(keys))
@@ -203,12 +254,33 @@ async def press(target: Any, chords: Sequence[Sequence[str]]) -> None:
 			raise TargetInputError(f"keyboard method that can press {'+'.join(keys)!r}")
 
 
-def _path(start: Point, end: Point) -> list[Point]:
-	"""DRAG_STEPS evenly spaced points after start; the last one is end."""
+async def _reach(device: Device, mouse: Any, point: Point) -> None:
+	"""Send the pointer to point unless it reads there, then wait until it does, so a press made next lands on it."""
+	if not hasattr(mouse, "move") or _reads(device, point):
+		return
+	await _maybe_await(mouse.move(*point))
+	await _arrive(device, point)
+
+
+async def _arrive(device: Device, point: Point) -> None:
+	"""Wait at most ARRIVE_CAP_S until the pointer reads point; a pointer that cannot be read is not waited for."""
+	deadline = time.monotonic() + ARRIVE_CAP_S
+	while _reads(device, point) is False and time.monotonic() < deadline:
+		await asyncio.sleep(ARRIVE_POLL_S)
+
+
+def _reads(device: Device, point: Point) -> bool | None:
+	"""Whether the pointer reads within a point of point, or None when it cannot be read."""
+	at = None if device.where is None else device.where()
+	if at is None:
+		return None
+	return abs(at[0] - point[0]) < 1 and abs(at[1] - point[1]) < 1
+
+
+def _path(start: Point, end: Point, steps: int) -> list[Point]:
+	"""steps evenly spaced points after start; the last one is end."""
 	(x0, y0), (x1, y1) = start, end
-	return [
-		(x0 + (x1 - x0) * step // DRAG_STEPS, y0 + (y1 - y0) * step // DRAG_STEPS) for step in range(1, DRAG_STEPS + 1)
-	]
+	return [(x0 + (x1 - x0) * step // steps, y0 + (y1 - y0) * step // steps) for step in range(1, steps + 1)]
 
 
 def _mouse(target: Any) -> Any:
