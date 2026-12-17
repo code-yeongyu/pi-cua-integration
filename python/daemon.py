@@ -38,8 +38,8 @@ def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
 	return tuple(importlib.import_module(f"pi_cua.{name}") for name in names)
 
 
-input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
-	"input_actions", "screen_capture", "screen_settle", "screen_sources"
+action_batch, ax_api, ax_session, input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
+	"action_batch", "ax_api", "ax_session", "input_actions", "screen_capture", "screen_settle", "screen_sources"
 )
 
 DAEMON_VERSION = "0.2.0"
@@ -155,6 +155,7 @@ class Daemon:
 		self._localhost: Any | None = None
 		self._sandbox_meta: dict[str, dict[str, Any]] = {}
 		self._screens = screen_capture.ScreenCapture(_log, screen_sources.discover_local_sources)
+		self._ax = ax_session.AxSession(ax_api.load)
 		self._clock = screen_settle.MONOTONIC
 		self._lock: asyncio.Lock | None = None
 		self._stop: asyncio.Event | None = None
@@ -302,6 +303,34 @@ class Daemon:
 	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
 		return await self._input("scroll", params)
 
+	async def handle_ui_tree(self, params: dict[str, Any]) -> dict[str, Any]:
+		if params.get("target_kind") != "localhost":
+			raise ax_api.AxUnavailableError(
+				"cua_ui_tree reads the macOS host's accessibility tree in localhost mode; this target has none."
+				+ " Use cua_screenshot and pixel actions."
+			)
+		target = await self._resolve_target(params)
+		request = ax_session.TreeRequest.parse(params)
+		return await asyncio.to_thread(self._ax.tree, request, await self._ax_geometry(target))
+
+	async def handle_batch(self, params: dict[str, Any]) -> dict[str, Any]:
+		target = await self._resolve_target(params)
+		kind = params.get("target_kind")
+		key = _target_key(kind, params.get("target_name"))
+		plan = action_batch.parse(
+			params, self._input_parser(key, target), on_host=kind == "localhost", tree_seen=self._ax.revision is not None
+		)
+		geometry = await self._ax_geometry(target) if plan.tree else None
+		app = ax_session.text_param(params.get("app")) or self._ax.app
+		host = action_batch.Host(self._looker(key, target, kind), self._ax, app, geometry, self._clock)
+		outcome = await action_batch.run(plan, host)
+		result: dict[str, Any] = {"steps": outcome.log, **outcome.errors}
+		if outcome.tree is not None:
+			result["tree"] = outcome.tree
+		if outcome.screen is not None:
+			result["screenshot"] = self._shown(key, outcome.screen)
+		return result
+
 	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		key = _target_key(params.get("target_kind"), params.get("target_name"))
@@ -334,6 +363,18 @@ class Daemon:
 		if settled:
 			result.update(settle=screen.outcome, settle_ms=round(screen.elapsed_ms))
 		return result
+
+	async def _ax_geometry(self, target: Any) -> Any:
+		"""How element frames map to screenshot pixels: through the latest screenshot, else one taken now."""
+		key = _target_key("localhost", None)
+		geometry = self._screens.latest(key)
+		if geometry is not None:
+			return geometry
+		try:
+			return (await self._screens.capture(key, target, localhost=True)).geometry
+		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - element ids still work without coordinates
+			_log("warning", f"No screenshot to place accessibility elements in: {type(error).__name__}: {error}")
+			return None
 
 	async def handle_shell(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
@@ -468,6 +509,8 @@ class Daemon:
 			_emit({"id": request_id, "result": result})
 		except CuaUnavailableError as error:
 			_emit({"id": request_id, "error": {"code": -32001, "message": str(error)}})
+		except ax_api.AxUnavailableError as error:
+			_emit({"id": request_id, "error": {"code": -32004, "message": str(error)}})
 		except ValueError as error:
 			_emit({"id": request_id, "error": {"code": -32602, "message": str(error)}})
 		except Exception as error:  # noqa: BLE001

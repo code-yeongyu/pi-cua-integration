@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 
+import { unreachable } from "../cua/errors.js";
 import type { AfterAction, SettledScreenshot } from "../cua/responses.js";
 import type { AgentToolResult } from "../pi/index.js";
 import { multiContentResult, textResult } from "./result.js";
@@ -30,7 +31,7 @@ export function actionResult(summary: string, after: AfterAction): AgentToolResu
 	}
 }
 
-function describeSettle(screenshot: SettledScreenshot): string {
+export function describeSettle(screenshot: SettledScreenshot): string {
 	const size = `screenshot ${screenshot.width}x${screenshot.height}`;
 	switch (screenshot.settle) {
 		case "settled":
@@ -42,8 +43,4 @@ function describeSettle(screenshot: SettledScreenshot): string {
 		default:
 			return unreachable(screenshot.settle);
 	}
-}
-
-function unreachable(value: never): never {
-	throw new Error(`Unhandled value: ${JSON.stringify(value)}`);
 }

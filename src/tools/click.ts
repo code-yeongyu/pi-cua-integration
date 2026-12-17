@@ -6,25 +6,25 @@ import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
 import { actionResult, ScreenshotAfterParam, wantsScreenshot } from "./screenshot-after.js";
 
+export const MouseButtonParam = Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("middle")], {
+	description: "Mouse button. Default left.",
+});
+
+export const ModifiersParam = Type.Array(
+	Type.Union([Type.Literal("shift"), Type.Literal("ctrl"), Type.Literal("alt"), Type.Literal("cmd")]),
+	{
+		description:
+			"Keys held during the click, e.g. ['shift'] to extend a selection or ['cmd'] to add to one on macOS. cmd is Command on macOS and the Super/Windows key elsewhere.",
+	},
+);
+
 export const ClickParams = Type.Object(
 	{
 		x: Type.Integer({ description: "X pixel in the latest screenshot." }),
 		y: Type.Integer({ description: "Y pixel in the latest screenshot." }),
-		button: Type.Optional(
-			Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("middle")], {
-				description: "Mouse button. Default left.",
-			}),
-		),
+		button: Type.Optional(MouseButtonParam),
 		clicks: Type.Optional(Type.Integer({ description: "Number of clicks (1=single, 2=double, 3=triple)." })),
-		modifiers: Type.Optional(
-			Type.Array(
-				Type.Union([Type.Literal("shift"), Type.Literal("ctrl"), Type.Literal("alt"), Type.Literal("cmd")]),
-				{
-					description:
-						"Keys held during the click, e.g. ['shift'] to extend a selection or ['cmd'] to add to one on macOS. cmd is Command on macOS and the Super/Windows key elsewhere.",
-				},
-			),
-		),
+		modifiers: Type.Optional(ModifiersParam),
 		screenshot: ScreenshotAfterParam,
 		sandbox: Type.Optional(Type.String()),
 	},

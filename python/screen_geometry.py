@@ -1,4 +1,8 @@
-"""How a screenshot's pixels map back to the target's own coordinates (screen points on the host)."""
+"""How a screenshot's pixels map to the target's own coordinates (screen points on the host), both ways.
+
+Clicks go from image pixels to target points; accessibility elements report their
+frames in target points and are shown to the model as image pixels.
+"""
 
 from __future__ import annotations
 
@@ -74,3 +78,14 @@ class Geometry:
 			self.origin_x + (2 * x + 1) * self.span_width // (2 * self.image_width),
 			self.origin_y + (2 * y + 1) * self.span_height // (2 * self.image_height),
 		)
+
+	def to_image(self, x: float, y: float) -> tuple[int, int] | None:
+		"""The image pixel showing a target point, or None when the screenshot does not cover it.
+
+		The pixel's cell holds the point, so to_target of that pixel lands within one pixel's span of it.
+		"""
+		pixel_x = math.floor((x - self.origin_x) * self.image_width / self.span_width)
+		pixel_y = math.floor((y - self.origin_y) * self.image_height / self.span_height)
+		if 0 <= pixel_x < self.image_width and 0 <= pixel_y < self.image_height:
+			return pixel_x, pixel_y
+		return None

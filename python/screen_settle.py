@@ -80,11 +80,14 @@ def cells_of(image: bytes) -> bytes:
 
 
 async def settle(
-	look: Callable[[], Awaitable[Look[FrameT]]], before: Look[FrameT], clock: Clock = MONOTONIC
+	look: Callable[[], Awaitable[Look[FrameT]]],
+	before: Look[FrameT],
+	clock: Clock = MONOTONIC,
+	cap_ms: int = SETTLE_CAP_MS,
 ) -> Settled[FrameT]:
 	"""Look at the screen after an action until its change holds still, or until the cap."""
 	started = clock.now()
-	cap = started + SETTLE_CAP_MS / 1000
+	cap = started + cap_ms / 1000
 	await clock.sleep(FIRST_LOOK_MS / 1000)
 	looked_at = clock.now()
 	latest = await look()

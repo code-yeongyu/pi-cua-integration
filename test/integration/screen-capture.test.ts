@@ -64,6 +64,15 @@ class TestDaemon(daemon.Daemon):
 localhost = {"target_kind": "localhost"}
 `;
 
+const DISPLAYS: Record<string, readonly [number, number, number, number]> = {
+	"retina 1440x900@2x": [0, 0, 1440, 900],
+	"1x 1920x1080": [0, 0, 1920, 1080],
+	"scaled 1800x1169@2x": [0, 0, 1800, 1169],
+	"left monitor at a negative origin": [-1920, -180, 1920, 1080],
+	"portrait monitor above": [0, -1920, 1080, 1920],
+	"small 1024x768": [0, 0, 1024, 768],
+};
+
 describe("screenshot sizing and coordinate mapping", () => {
 	it("#given common display sizes #when fit to the model limits #then the long edge stays within 1280 px and the area within 1.15 MP without upscaling", async () => {
 		// given
@@ -96,14 +105,7 @@ print(json.dumps([list(capture.model_size(w, h)) for w, h in ${JSON.stringify(si
 
 	it("#given Retina, 1x, scaled, negative-origin and portrait displays #when every screenshot pixel is mapped #then each lands on the display under one point from its centre", async () => {
 		// given
-		const displays: Record<string, readonly [number, number, number, number]> = {
-			"retina 1440x900@2x": [0, 0, 1440, 900],
-			"1x 1920x1080": [0, 0, 1920, 1080],
-			"scaled 1800x1169@2x": [0, 0, 1800, 1169],
-			"left monitor at a negative origin": [-1920, -180, 1920, 1080],
-			"portrait monitor above": [0, -1920, 1080, 1920],
-			"small 1024x768": [0, 0, 1024, 768],
-		};
+		const displays = DISPLAYS;
 		// when
 		const report = await runPythonSnippet(`${LOAD_DAEMON}
 report = {}
@@ -133,6 +135,31 @@ print(json.dumps(report))
 					drift_under_one_point: true,
 				},
 			]),
+		);
+		expect(report).toEqual(expected);
+	});
+
+	it("#given the same displays #when display points map to screenshot pixels and back #then each returns within one pixel's span and points off the display have no pixel", async () => {
+		// given
+		const displays = DISPLAYS;
+		// when
+		const report = await runPythonSnippet(`${LOAD_DAEMON}
+report = {}
+for name, (ox, oy, w, h) in ${JSON.stringify(displays)}.items():
+	geometry = capture.Geometry(ox, oy, w, h, *capture.model_size(w, h))
+	points = [(ox + w * fx, oy + h * fy) for fx in (0.0, 0.13, 0.5, 0.77, 0.999) for fy in (0.0, 0.31, 0.5, 0.999)]
+	back = [geometry.to_target(*geometry.to_image(x, y)) for x, y in points]
+	report[name] = {
+		"within_a_pixel": all(
+			abs(bx - x) <= geometry.scale_x and abs(by - y) <= geometry.scale_y for (x, y), (bx, by) in zip(points, back)
+		),
+		"off_display": [geometry.to_image(ox - 1, oy), geometry.to_image(ox + w, oy + h - 1)],
+	}
+print(json.dumps(report))
+`);
+		// then
+		const expected = Object.fromEntries(
+			Object.keys(displays).map((name) => [name, { within_a_pixel: true, off_display: [null, null] }]),
 		);
 		expect(report).toEqual(expected);
 	});

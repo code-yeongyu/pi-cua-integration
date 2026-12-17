@@ -121,6 +121,10 @@ class ScreenCapture:
 		geometry = self._latest.get(key)
 		return (x, y) if geometry is None else geometry.to_target(x, y)
 
+	def latest(self, key: str) -> Geometry | None:
+		"""The geometry later clicks map through, or None before the target's first screenshot."""
+		return self._latest.get(key)
+
 	def forget(self, key: str) -> None:
 		self._latest.pop(key, None)
 		self._png_only.discard(key)

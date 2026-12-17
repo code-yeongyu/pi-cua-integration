@@ -37,6 +37,32 @@ export interface ShellResult {
 	readonly exitCode: number;
 }
 
+/** A window's accessibility tree as text, and its revision for a later `since`. */
+export interface UiTree {
+	readonly text: string;
+	readonly revision: number;
+}
+
+/** How one batch step went; detail says what an accessibility step did or found. */
+export type StepOutcome =
+	| { readonly ok: true; readonly ms: number; readonly detail: string | undefined }
+	| { readonly ok: false; readonly ms: number; readonly error: string };
+
+/** The screen at the end of a batch: settled after its last action, taken as it was, or none. */
+export type BatchScreen =
+	| { readonly kind: "none" }
+	| { readonly kind: "settled"; readonly screenshot: SettledScreenshot }
+	| { readonly kind: "captured"; readonly screenshot: ScreenshotResult }
+	| { readonly kind: "failed"; readonly error: string };
+
+/** A batch's steps that ran, in order, and what the tree and the screen showed at its end. */
+export interface BatchResult {
+	readonly steps: ReadonlyArray<StepOutcome>;
+	readonly tree: UiTree | undefined;
+	readonly treeError: string | undefined;
+	readonly screen: BatchScreen;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }
@@ -72,6 +98,10 @@ function isScreenshotMimeType(value: unknown): value is ScreenshotMimeType {
 
 function isSettleOutcome(value: unknown): value is SettleOutcome {
 	return value === "settled" || value === "unchanged" || value === "changing";
+}
+
+function optionalString(value: unknown, method: string, field: string): string | undefined {
+	return value === undefined ? undefined : expectString(value, method, field);
 }
 
 export function decodePingResult(value: unknown): { ok: boolean; daemonVersion: string } {
@@ -132,7 +162,13 @@ export function decodeAfterAction(value: unknown, method: string): AfterAction {
 	if (record["screenshot"] === undefined) {
 		return { kind: "none" };
 	}
-	const screenshot = expectRecord(record["screenshot"], method);
+	return {
+		kind: "screenshot",
+		screenshot: decodeSettledScreenshot(expectRecord(record["screenshot"], method), method),
+	};
+}
+
+function decodeSettledScreenshot(screenshot: Record<string, unknown>, method: string): SettledScreenshot {
 	const settle = screenshot["settle"];
 	if (!isSettleOutcome(settle)) {
 		throw new Error(
@@ -140,13 +176,55 @@ export function decodeAfterAction(value: unknown, method: string): AfterAction {
 		);
 	}
 	return {
-		kind: "screenshot",
-		screenshot: {
-			...decodeScreenshotResult(screenshot),
-			settle,
-			settleMs: expectNumber(screenshot["settle_ms"], method, "settle_ms"),
-		},
+		...decodeScreenshotResult(screenshot),
+		settle,
+		settleMs: expectNumber(screenshot["settle_ms"], method, "settle_ms"),
 	};
+}
+
+export function decodeUiTree(value: unknown): UiTree {
+	const record = expectRecord(value, "ui_tree");
+	return {
+		text: expectString(record["text"], "ui_tree", "text"),
+		revision: expectNumber(record["revision"], "ui_tree", "revision"),
+	};
+}
+
+export function decodeBatchResult(value: unknown): BatchResult {
+	const record = expectRecord(value, "batch");
+	const steps = record["steps"];
+	if (!Array.isArray(steps)) {
+		throw new Error("Invalid cua daemon response for batch: expected array field 'steps'");
+	}
+	return {
+		steps: steps.map(decodeStepOutcome),
+		tree: record["tree"] === undefined ? undefined : decodeUiTree(record["tree"]),
+		treeError: optionalString(record["tree_error"], "batch", "tree_error"),
+		screen: decodeBatchScreen(record),
+	};
+}
+
+function decodeStepOutcome(value: unknown): StepOutcome {
+	const step = expectRecord(value, "batch");
+	const ms = expectNumber(step["ms"], "batch", "ms");
+	if (step["ok"] === true) {
+		return { ok: true, ms, detail: optionalString(step["detail"], "batch", "detail") };
+	}
+	return { ok: false, ms, error: expectString(step["error"], "batch", "error") };
+}
+
+function decodeBatchScreen(record: Record<string, unknown>): BatchScreen {
+	const failure = record["screenshot_error"];
+	if (typeof failure === "string") {
+		return { kind: "failed", error: failure };
+	}
+	if (record["screenshot"] === undefined) {
+		return { kind: "none" };
+	}
+	const screenshot = expectRecord(record["screenshot"], "batch");
+	return screenshot["settle"] === undefined
+		? { kind: "captured", screenshot: decodeScreenshotResult(screenshot) }
+		: { kind: "settled", screenshot: decodeSettledScreenshot(screenshot, "batch") };
 }
 
 export function decodeShellResult(value: unknown): ShellResult {

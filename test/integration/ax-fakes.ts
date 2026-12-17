@@ -1,0 +1,150 @@
+/**
+ * Python that loads the daemon with a fake accessibility API, a fake host and a fake clock, so nothing reaches the
+ * real desktop and no step waits in real time. The latest screenshot covers 2560x1662 points at 1280x831 pixels,
+ * so a point (x, y) shows at pixel (x // 2, y // 2).
+ */
+export const AX_FAKES = `
+import asyncio
+import contextlib
+import importlib.util
+import json
+import os
+import re
+
+spec = importlib.util.spec_from_file_location("daemon_under_test", os.environ["PI_CUA_DAEMON_PATH"])
+daemon = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(daemon)
+daemon._log = lambda level, message: None
+capture = daemon.screen_capture
+settle = daemon.screen_settle
+events = []
+
+class El:
+	def __init__(self, role, *children, on_press=None, on_cancel=None, **attributes):
+		self.attributes = {"AXRole": role, **attributes}
+		self.children = list(children)
+		self.on_press = on_press
+		self.on_cancel = on_cancel
+
+	def label(self):
+		return self.attributes.get("AXTitle") or self.attributes["AXRole"]
+
+class FakeAx:
+	def __init__(self, window, focus=None):
+		self.window = window
+		self.focus = focus
+		self.pending = []
+
+	def later(self, reads, change):
+		self.pending.append([reads, change])
+
+	def pool(self):
+		return contextlib.nullcontext()
+
+	def scope(self, app):
+		for item in list(self.pending):
+			item[0] -= 1
+			if item[0] <= 0:
+				self.pending.remove(item)
+				item[1]()
+		title = self.window.attributes.get("AXTitle", "")
+		return daemon.ax_api.Scope(app or "BenchLab", 42, title, (self.window,), self.focus)
+
+	def read(self, element, attributes=daemon.ax_api.ATTRIBUTES):
+		values = {**element.attributes, "AXChildren": list(element.children)}
+		return {name: values[name] for name in attributes if name in values}
+
+	def perform(self, element, action, timeout_s=None):
+		events.append(["perform", element.label(), action])
+		handler = {"AXPress": element.on_press, "AXCancel": element.on_cancel}.get(action)
+		if handler is not None:
+			handler()
+
+	def set(self, element, attribute, value):
+		events.append(["set", element.label(), attribute, value])
+		element.attributes[attribute] = value
+
+class FakeHost:
+	def __init__(self):
+		self.mouse = self
+		self.keyboard = self
+
+	async def click(self, x, y, button="left"):
+		events.append(["click", x, y])
+
+	async def type(self, text):
+		events.append(["type", text])
+
+	async def keypress(self, keys):
+		events.append(["key", keys])
+
+class FakeClock:
+	def __init__(self):
+		self.t = 0.0
+
+	def now(self):
+		return self.t
+
+	async def sleep(self, seconds):
+		self.t += max(0.0, seconds)
+
+GEOMETRY = capture.Geometry(0, 0, 2560, 1662, 1280, 831)
+
+def frame(name):
+	return capture.Frame(name.encode(), "image/jpeg", GEOMETRY, "fake", 1.0, 1.0)
+
+def screen(changed=()):
+	cells = bytearray([100]) * 64
+	for cell in changed:
+		cells[cell] = 200
+	return bytes(cells)
+
+def host_daemon(ax, screens=()):
+	class TestDaemon(daemon.Daemon):
+		def __init__(self):
+			super().__init__()
+			self._ax = daemon.ax_session.AxSession(lambda: ax)
+			self._clock = FakeClock()
+			self._screens.remember("localhost:", frame("seen"))
+			self.looks = 0
+
+		async def _resolve_target(self, params):
+			return FakeHost()
+
+		def _looker(self, key, target, kind):
+			async def look():
+				self.looks += 1
+				cells = screens[min(self.looks, len(screens)) - 1] if screens else screen()
+				return settle.Look(frame(f"look {self.looks}"), cells)
+
+			return look
+
+	return TestDaemon()
+
+def run(coroutine):
+	try:
+		return asyncio.run(coroutine)
+	except Exception as error:
+		return {"raised": type(error).__name__, "message": str(error)}
+
+def elements(result):
+	return [line for line in result["text"].split("\\n") if re.match(r"^([+~-] )?\\[e\\d+\\]", line)]
+`;
+
+/** A settings form: a labelled text field (focused), a checkbox, a pop-up, an icon with a tooltip and a disabled button. */
+export const FORM = `${AX_FAKES}
+label = El("AXStaticText", AXValue="Name", AXPosition=(100.0, 200.0), AXSize=(60.0, 20.0))
+field = El("AXTextField", AXValue="Ada", AXTitleUIElement=label, AXPosition=(180.0, 200.0), AXSize=(200.0, 22.0))
+remember = El("AXCheckBox", AXTitle="Remember me", AXValue=1, AXPosition=(100.0, 240.0), AXSize=(120.0, 20.0))
+priority = El("AXPopUpButton", AXTitle="Priority", AXValue="Low", AXPosition=(100.0, 280.0), AXSize=(140.0, 24.0))
+info = El("AXImage", AXDescription="Info", AXHelp="Code: 4F7K", AXPosition=(400.0, 240.0), AXSize=(16.0, 16.0))
+saved = El("AXStaticText", AXValue="Saved", AXPosition=(300.0, 360.0), AXSize=(60.0, 20.0))
+apply = El("AXButton", AXTitle="Apply", AXEnabled=False, AXPosition=(300.0, 320.0), AXSize=(80.0, 24.0))
+group = El("AXGroup", label, field, remember, priority, info, apply, AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+apply.on_press = lambda: group.children.append(saved)
+window = El("AXWindow", group, AXTitle="Settings", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+ax = FakeAx(window, focus=field)
+test_daemon = host_daemon(ax)
+localhost = {"target_kind": "localhost"}
+`;

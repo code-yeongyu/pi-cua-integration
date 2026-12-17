@@ -23,8 +23,13 @@ export class ActionGuard {
 		try {
 			return await action();
 		} catch (error) {
-			this.#failure = `${tool} failed earlier in this message (${errorMessage(error)}).`;
+			this.fail(tool, errorMessage(error));
 			throw error;
 		}
+	}
+
+	/** Skip the rest of this message's actions after a failure that a tool reports in its result instead of throwing. */
+	fail(tool: string, reason: string): void {
+		this.#failure = `${tool} failed earlier in this message (${reason}).`;
 	}
 }

@@ -1,58 +1,7 @@
-import { EventEmitter } from "node:events";
-
 import { describe, expect, it } from "vitest";
 
-import { normalizeConfig } from "../../../src/config/normalize.js";
-import { createCuaClient } from "../../../src/cua/client.js";
-import type { DaemonHandle } from "../../../src/cua/daemon.js";
-import type { ToolDefinition } from "../../../src/pi/index.js";
-import { SandboxManager } from "../../../src/sandbox/manager.js";
 import { ActionGuard } from "../../../src/tools/action-guard.js";
-import { buildAllTools } from "../../../src/tools/index.js";
-
-interface DaemonCall {
-	readonly method: string;
-	readonly params: Record<string, unknown>;
-}
-
-function fakeDaemon(answer: (call: DaemonCall) => unknown): {
-	readonly daemon: DaemonHandle;
-	readonly calls: DaemonCall[];
-} {
-	const calls: DaemonCall[] = [];
-	const daemon: DaemonHandle = {
-		async call(method, params = {}) {
-			const call = { method, params };
-			calls.push(call);
-			return answer(call);
-		},
-		async shutdown() {
-			return undefined;
-		},
-		ready: { type: "ready", version: "test", cuaAvailable: true, cuaVersion: null, cuaImportError: null },
-		events: new EventEmitter(),
-	};
-	return { daemon, calls };
-}
-
-function localhostTools(daemon: DaemonHandle, guard: ActionGuard): ReadonlyMap<string, ToolDefinition> {
-	const client = createCuaClient(daemon);
-	const manager = new SandboxManager({
-		client,
-		config: normalizeConfig({ mode: "localhost" }),
-		mode: "localhost",
-		env: {},
-	});
-	return new Map(buildAllTools({ manager, client, guard }).map((tool) => [tool.name, tool]));
-}
-
-async function run(tools: ReadonlyMap<string, ToolDefinition>, name: string, params: Record<string, unknown>) {
-	const tool = tools.get(name);
-	if (tool === undefined) {
-		throw new Error(`${name} is not registered`);
-	}
-	return tool.execute(`call-${name}`, params, undefined, undefined, {} as never);
-}
+import { type DaemonCall, fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 
 function failing(method: string, message: string): (call: DaemonCall) => unknown {
 	return (call) => {
@@ -157,7 +106,7 @@ describe("cua pointer requests", () => {
 });
 
 describe("cua action ordering", () => {
-	it("#given the registered tools #when their execution modes are read #then only the read-only screenshot and sandbox list may run in parallel", () => {
+	it("#given the registered tools #when their execution modes are read #then only the read-only screenshot, tree and sandbox list may run in parallel", () => {
 		// given
 		const tools = localhostTools(fakeDaemon(() => ({ ok: true })).daemon, new ActionGuard());
 		// when
@@ -165,7 +114,7 @@ describe("cua action ordering", () => {
 			.filter((tool) => tool.executionMode !== "sequential")
 			.map((tool) => tool.name);
 		// then
-		expect(parallel.sort()).toEqual(["cua_sandbox_list", "cua_screenshot"]);
+		expect(parallel.sort()).toEqual(["cua_sandbox_list", "cua_screenshot", "cua_ui_tree"]);
 	});
 
 	it("#given a click the daemon rejects #when a type follows in the same message #then the text is never sent and the error names the failed click", async () => {

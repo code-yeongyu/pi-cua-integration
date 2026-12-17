@@ -38,7 +38,7 @@ or QEMU for full VMs. No account is required.
 3. **Always end** by stopping any sandbox you started, via
    `cua_sandbox_stop`. The extension also auto-cleans on session shutdown.
 
-## Tools (10)
+## Tools (13)
 
 | Tool                 | Purpose                                          |
 |----------------------|--------------------------------------------------|
@@ -52,6 +52,9 @@ or QEMU for full VMs. No account is required.
 | `cua_type`           | Type text                                        |
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |
 | `cua_scroll`         | Scroll at coordinates                            |
+| `cua_ui_tree`        | List a window's controls and text (macOS host)   |
+| `cua_ax_act`         | Press, set or pick a control by id (macOS host)  |
+| `cua_batch`          | Run up to 32 steps with waits and checks         |
 
 ## Quick recipes
 
@@ -63,6 +66,7 @@ or QEMU for full VMs. No account is required.
   cua_sandbox_stop({ name: "<returned-name>" })
   ```
 - **Drive several steps per turn:** every input tool returns a screenshot once the screen settles, so group the actions that work on one screen in one message and pass `screenshot: false` on all but the last (see `cua-control`).
+- **Fill a form on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` of `ax_act` steps by id (`set_value` for fields, pop-ups and checkboxes, `press` for buttons) with `wait_for` before a dialog's buttons; it answers with what changed in the tree (see `cua-control`).
 - **Multi-step drive yourself** (the main agent loop screenshots + clicks via `cua_screenshot` / `cua_click` / `cua_type`; no separate ComputerAgent sub-agent is shipped — delegate that flow to the [`cua-skill`](https://github.com/code-yeongyu/cua-skill) global skill, which documents the `cua do task` CLI for callers that want autonomous delegation).
 
 ## Companion skills
@@ -70,7 +74,7 @@ or QEMU for full VMs. No account is required.
 - `cua-local-sandbox` - Docker/QEMU/Lume runtime details
 - `cua-localhost` - Direct host control safety notes
 - `cua-cloud-sandbox` - Cloud sandbox configuration
-- `cua-control` - Mouse, keyboard, hover and drag primitives, and grouping actions
+- `cua-control` - Accessibility tree and actions, batches, and the mouse, keyboard, hover and drag primitives
 
 ## Configuration
 

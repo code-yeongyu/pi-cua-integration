@@ -1,15 +1,20 @@
+import { type BatchStep, batchTimeoutMs, encodeStep } from "./batch.js";
 import type { DaemonHandle } from "./daemon.js";
 import {
 	type AfterAction,
+	type BatchResult,
 	decodeAfterAction,
+	decodeBatchResult,
 	decodeListSandboxesResult,
 	decodePingResult,
 	decodeScreenshotResult,
 	decodeShellResult,
 	decodeStartSandboxResult,
+	decodeUiTree,
 	type SandboxSummary,
 	type ScreenshotResult,
 	type ShellResult,
+	type UiTree,
 } from "./responses.js";
 
 export type Target = { readonly kind: "sandbox"; readonly name: string } | { readonly kind: "localhost" };
@@ -65,6 +70,23 @@ export interface CuaClient {
 		input: { x: number; y: number; scrollX?: number; scrollY?: number; screenshot: boolean },
 	): Promise<AfterAction>;
 	shell(target: Target, command: string, options?: { timeoutMs?: number }): Promise<ShellResult>;
+	uiTree(
+		target: Target,
+		input: {
+			readonly app?: string | undefined;
+			readonly query?: string | undefined;
+			readonly since?: number | undefined;
+			readonly maxNodes?: number | undefined;
+		},
+	): Promise<UiTree>;
+	batch(
+		target: Target,
+		input: {
+			readonly steps: ReadonlyArray<BatchStep>;
+			readonly app?: string | undefined;
+			readonly screenshot?: boolean | undefined;
+		},
+	): Promise<BatchResult>;
 }
 
 export function createCuaClient(daemon: DaemonHandle): CuaClient {
@@ -138,6 +160,26 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 				scroll_y: input.scrollY ?? 0,
 				screenshot: input.screenshot,
 			});
+		},
+		async uiTree(target, input) {
+			return decodeUiTree(
+				await daemon.call("ui_tree", {
+					...encodeTarget(target),
+					app: input.app,
+					query: input.query,
+					since: input.since,
+					max_nodes: input.maxNodes,
+				}),
+			);
+		},
+		async batch(target, input) {
+			const params = {
+				...encodeTarget(target),
+				steps: input.steps.map(encodeStep),
+				app: input.app,
+				screenshot: input.screenshot,
+			};
+			return decodeBatchResult(await daemon.call("batch", params, batchTimeoutMs(input.steps)));
 		},
 		async shell(target, command, options) {
 			return decodeShellResult(

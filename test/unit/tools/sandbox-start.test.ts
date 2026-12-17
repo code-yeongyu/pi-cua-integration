@@ -22,6 +22,8 @@ function makeClient(): CuaClient {
 		key: vi.fn(),
 		scroll: vi.fn(),
 		shell: vi.fn(),
+		uiTree: vi.fn(),
+		batch: vi.fn(),
 	} as CuaClient;
 }
 

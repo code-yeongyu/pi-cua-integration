@@ -6,7 +6,7 @@ import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
 import { actionResult, ScreenshotAfterParam, wantsScreenshot } from "./screenshot-after.js";
 
-function pointParam(end: "start" | "end") {
+export function pointParam(end: "start" | "end") {
 	return Type.Object(
 		{
 			x: Type.Integer({ description: `X pixel of the ${end} point in the latest screenshot.` }),

@@ -58,6 +58,13 @@ export class CuaActionSkippedError extends Error {
 	}
 }
 
+export class CuaStepFailedError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "CuaStepFailedError";
+	}
+}
+
 export class CuaConfigValidationError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -71,6 +78,11 @@ export function errorMessage(error: unknown): string {
 
 export function errorFromUnknown(error: unknown): Error {
 	return error instanceof Error ? error : new Error(String(error));
+}
+
+/** The default branch of an exhaustive switch: a type error when a case is missing, a throw if one arrives anyway. */
+export function unreachable(value: never): never {
+	throw new Error(`Unhandled value: ${JSON.stringify(value)}`);
 }
 
 export function hasErrorCode(error: unknown, code: string): boolean {

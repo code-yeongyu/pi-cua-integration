@@ -3,6 +3,8 @@ import type { ExtensionAPI, ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 
 import type { ActionGuard } from "./action-guard.js";
+import { createAxActTool } from "./ax-act.js";
+import { createBatchTool } from "./batch.js";
 import { createClickTool } from "./click.js";
 import { createDragTool } from "./drag.js";
 import { createKeyTool } from "./key.js";
@@ -13,6 +15,7 @@ import { createSandboxStopTool } from "./sandbox-stop.js";
 import { createScreenshotTool } from "./screenshot.js";
 import { createScrollTool } from "./scroll.js";
 import { createTypeTool } from "./type-text.js";
+import { createUiTreeTool } from "./ui-tree.js";
 
 export interface ToolRegistrationOptions {
 	readonly manager: SandboxManager;
@@ -33,6 +36,9 @@ export function buildAllTools(options: ToolRegistrationOptions): ReadonlyArray<T
 		createTypeTool(manager, client, guard),
 		createKeyTool(manager, client, guard),
 		createScrollTool(manager, client, guard),
+		createUiTreeTool(manager, client),
+		createAxActTool(manager, client, guard),
+		createBatchTool(manager, client, guard),
 	];
 }
 

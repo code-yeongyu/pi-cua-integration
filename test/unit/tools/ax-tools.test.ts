@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+
+import { ActionGuard } from "../../../src/tools/action-guard.js";
+import { fakeDaemon, localhostTools, run } from "./localhost-tools.js";
+
+const TREE = { text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed', revision: 2 };
+
+describe("cua_ui_tree", () => {
+	it("#given every option #when the tree is asked for #then the daemon gets them in its wire shape and the tree text is the result", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => TREE);
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_ui_tree", { app: "BenchLab", query: "ok", since: 3, maxNodes: 500 });
+		// then
+		expect(calls).toEqual([
+			{
+				method: "ui_tree",
+				params: { target_kind: "localhost", app: "BenchLab", query: "ok", since: 3, max_nodes: 500 },
+			},
+		]);
+		expect(result.content).toEqual([{ type: "text", text: TREE.text }]);
+	});
+});
+
+describe("cua_batch", () => {
+	it("#given one step of every kind #when the batch runs #then each reaches the daemon in its wire shape and the call may last as long as its waits", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", {
+			steps: [
+				{ do: "click", x: 1, y: 2, modifiers: ["cmd"] },
+				{ do: "move", x: 3, y: 4 },
+				{ do: "drag", from: { x: 5, y: 6 }, to: { x: 7, y: 8 } },
+				{ do: "type", text: "Ada" },
+				{ do: "key", keys: ["Tab", "Return"] },
+				{ do: "scroll", x: 9, y: 10, dy: -3 },
+				{ do: "ax_act", name: "OK", role: "AXButton", action: "press" },
+				{ do: "wait_for", name: "Saved", timeoutMs: 2000 },
+				{ do: "wait_for", screenChange: true },
+				{ do: "expect", name: "Error", gone: true },
+			],
+			app: "BenchLab",
+		});
+		// then
+		expect(calls).toEqual([
+			{
+				method: "batch",
+				params: {
+					target_kind: "localhost",
+					app: "BenchLab",
+					steps: [
+						{ do: "click", x: 1, y: 2, button: "left", clicks: 1, modifiers: ["cmd"] },
+						{ do: "move", x: 3, y: 4 },
+						{ do: "drag", from_x: 5, from_y: 6, to_x: 7, to_y: 8 },
+						{ do: "type", text: "Ada" },
+						{ do: "key", keys: ["Tab", "Return"] },
+						{ do: "scroll", x: 9, y: 10, scroll_x: 0, scroll_y: -3 },
+						{ do: "ax_act", name: "OK", role: "AXButton", action: "press" },
+						{ do: "wait_for", name: "Saved", timeout_ms: 2000 },
+						{ do: "wait_for", screen_change: true },
+						{ do: "expect", name: "Error", gone: true },
+					],
+				},
+				timeoutMs: 65_000,
+			},
+		]);
+	});
+
+	it("#given a batch whose second step fails #when it runs #then the result keeps the reason and the tree, and the next action in the message is skipped", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon((call) =>
+			call.method === "batch"
+				? {
+						steps: [
+							{ ok: true, ms: 12 },
+							{ ok: false, ms: 3000, error: "AXSheet did not appear within 3000 ms." },
+						],
+						tree: TREE,
+					}
+				: { ok: true },
+		);
+		const tools = localhostTools(daemon, new ActionGuard());
+		const steps = [
+			{ do: "ax_act", id: "e3", action: "press" },
+			{ do: "wait_for", role: "AXSheet" },
+			{ do: "ax_act", name: "Discard", action: "press" },
+		];
+		// when
+		const result = await run(tools, "cua_batch", { steps });
+		const typing = run(tools, "cua_type", { text: "secret" });
+		// then
+		expect(result.content).toEqual([
+			{
+				type: "text",
+				text: expect.stringContaining("AXSheet did not appear within 3000 ms."),
+			},
+		]);
+		expect(result.content).toEqual([{ type: "text", text: expect.stringContaining(TREE.text) }]);
+		await expect(typing).rejects.toThrow(/cua_batch failed earlier in this message/);
+		expect(calls.map((call) => call.method)).toEqual(["batch"]);
+	});
+
+	it("#given a batch that answers with a settled screenshot #when it runs #then the image leads the result", async () => {
+		// given
+		const screenshot = { data_b64: "/9j/END", mime: "image/jpeg", width: 1280, height: 831, settle: "settled" };
+		const { daemon } = fakeDaemon(() => ({
+			steps: [{ ok: true, ms: 4 }],
+			screenshot: { ...screenshot, settle_ms: 160 },
+		}));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_batch", { steps: [{ do: "key", keys: "Return" }] });
+		// then
+		expect(result.content[0]).toEqual({ type: "image", data: "/9j/END", mimeType: "image/jpeg" });
+	});
+});
+
+describe("cua_ax_act", () => {
+	it("#given an action on a listed element #when it runs #then it is a one-step batch without a screenshot and the result is the action's detail and the tree's changes", async () => {
+		// given
+		const detail = 'Picked "High" in AXPopUpButton "Priority".';
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 40, detail }], tree: TREE }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_ax_act", { id: "e4", action: "set_value", value: "High" });
+		// then
+		expect(calls).toEqual([
+			{
+				method: "batch",
+				params: {
+					target_kind: "localhost",
+					steps: [{ do: "ax_act", id: "e4", action: "set_value", value: "High" }],
+					screenshot: false,
+				},
+				timeoutMs: 60_000,
+			},
+		]);
+		expect(result.content).toEqual([{ type: "text", text: `${detail}\n${TREE.text}` }]);
+	});
+
+	it("#given an element that changed since the tree #when the action runs #then the tool fails with the reason and the next action in the message is skipped", async () => {
+		// given
+		const reason = 'ElementError: e6 was AXButton "Apply" but is now AXButton "Delete"; call cua_ui_tree again.';
+		const { daemon, calls } = fakeDaemon((call) =>
+			call.method === "batch" ? { steps: [{ ok: false, ms: 3, error: reason }], tree: TREE } : { ok: true },
+		);
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const acting = run(tools, "cua_ax_act", { id: "e6", action: "press" });
+		await expect(acting).rejects.toThrow(reason);
+		const clicking = run(tools, "cua_click", { x: 1, y: 2 });
+		// then
+		await expect(clicking).rejects.toThrow(/cua_ax_act failed earlier in this message/);
+		expect(calls.map((call) => call.method)).toEqual(["batch"]);
+	});
+});
