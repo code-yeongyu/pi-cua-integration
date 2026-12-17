@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README install instructions use `pi install git:github.com/code-yeongyu/pi-cua-integration` (and `senpi install git:...`); the package is not published to npm.
 - The publish workflow skips the npm publish step with a notice when the `NODE_AUTH_TOKEN` secret is not configured, so release runs stay green.
 - CI and the development docs use Bun 1.4.4 (was 1.4.2).
+- Localhost screenshots are captured in process (ScreenCaptureKit, then mss, then cua) and sent as JPEG at model size (at most 1280 px long edge and 1.15 MP): about 35 ms instead of about 400 ms on an M5 Pro. Click and scroll coordinates are pixels in the latest screenshot and are mapped back to screen points on any display scale or origin.
 
 ### Fixed
 

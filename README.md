@@ -73,7 +73,7 @@ C:\Path\To\Python313\python.exe -m pip install --upgrade cua
 | `cua_sandbox_start`  | Start (or reconnect) a sandbox                   |
 | `cua_sandbox_stop`   | Destroy a sandbox                                |
 | `cua_sandbox_list`   | List active sandboxes                            |
-| `cua_screenshot`     | Capture a PNG screenshot                         |
+| `cua_screenshot`     | Capture a model-size screenshot                  |
 | `cua_click`          | Click at (x, y)                                  |
 | `cua_type`           | Type text                                        |
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |

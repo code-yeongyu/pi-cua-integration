@@ -42,7 +42,7 @@ All control tools accept an optional `sandbox` field. Omit it to use the default
 cua_screenshot({ sandbox?: string })
 ```
 
-Returns a PNG image content block plus a text block reporting dimensions.
+Returns an image content block (JPEG on localhost, scaled to at most 1280 px on the long edge and 1.15 MP) plus a text block reporting dimensions. Click and scroll coordinates are pixels in this image; the daemon maps them back to screen points.
 
 ### `cua_click`
 
