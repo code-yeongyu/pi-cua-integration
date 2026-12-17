@@ -30,7 +30,7 @@ Lowest risk. Actions happen inside a Docker container or VM. The container's net
 Actions run in cua.ai's infrastructure. Data passing through the cloud sandbox is subject to Cua's privacy policy. **Do not paste production secrets into a cloud sandbox.**
 
 ### `localhost`
-Highest risk. The agent can read clipboard, take screenshots of any window, type into any focused app, and run shell commands as your user. Use only for trusted automations.
+Highest risk. The agent can read clipboard, take screenshots of any window, type into any focused app, and run shell commands as your user. On macOS it can also read the controls and text of any app's window through accessibility (`cua_ui_tree`) and press or set them (`cua_ax_act`, `cua_batch`), including windows that are not in front. Use only for trusted automations.
 
 ## Recommended hygiene
 

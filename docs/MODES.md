@@ -52,7 +52,7 @@ Sandbox tools (`cua_sandbox_start`, `cua_sandbox_stop`, `cua_sandbox_list`) are 
 
 ### Prerequisites
 
-- **macOS**: Accessibility + Screen Recording + Automation permissions granted to the Pi binary.
+- **macOS**: Accessibility + Screen Recording + Automation permissions granted to the Pi binary. Accessibility also enables `cua_ui_tree` and `cua_ax_act`, which are macOS-only; on other hosts and on sandboxes they answer that accessibility is unavailable.
 - **Linux**: X11 desktop (Wayland not supported by pynput-backed input); screenshot support comes from `cua-auto`.
 - **Windows**: prefer `local` mode with QEMU.
 

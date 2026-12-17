@@ -1,10 +1,11 @@
 ---
 name: cua-control
 description: |
-  Mouse, keyboard, scroll, hover and drag primitives for cua_click / cua_type
-  / cua_key / cua_scroll / cua_move / cua_drag. How to group actions so each
-  turn does more, key chord syntax, modifier keys, and screenshot-driven
-  targeting.
+  How to drive the screen with the cua tools: read the macOS accessibility
+  tree with cua_ui_tree, act on named controls with cua_ax_act, run known
+  sequences with cua_batch, and the pixel primitives cua_click / cua_type /
+  cua_key / cua_scroll / cua_move / cua_drag. Grouping actions so each turn
+  does more, key chord syntax, modifier keys, and screenshot-driven targeting.
 ---
 
 # Cua control primitives
@@ -12,6 +13,80 @@ description: |
 These tools target the active Cua sandbox (or the host in localhost mode).
 Take a `cua_screenshot` when you have no current image of the screen; never
 guess pixel positions blindly.
+
+## On a macOS host, read the accessibility tree first
+
+In localhost mode on macOS, `cua_ui_tree` lists the window's controls and
+text, one line each. It costs far less than a screenshot and is exact about
+names and values:
+
+```text
+Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
+[e2] AXTextField "Name" ="Ada" @140,105 100x11 [set_value] focused
+[e3] AXCheckBox "Remember me" =on @80,125 60x10 [press]
+[e4] AXPopUpButton "Priority" ="Low" @85,146 70x12 [press,show_menu]
+[e5] AXImage "Info" @204,124 8x8 help="Code: 4F7K"
+[e6] AXButton "Apply" @170,166 40x12 [press]
+```
+
+- `[e6]` is the id for `cua_ax_act` and `cua_batch`. An element keeps its id
+  from one tree to the next.
+- `="Ada"` and `=on` are values. `help="..."` is the tooltip: read codes and
+  hints there instead of hovering.
+- `@170,166 40x12` is the centre and size in pixels of the latest
+  screenshot, for `cua_click` or `cua_drag` when an element has no action.
+- `app: "BenchLab"` reads a window that is not in front; later actions use
+  the same app. Pass the returned revision as `since` to get only the lines
+  that changed: `+` new, `~` changed, `-` gone.
+
+Act on named controls with `cua_ax_act` instead of clicking pixels:
+
+```jsonc
+cua_ax_act({ id: "e2", action: "set_value", value: "Grace" })  // replace the field's text
+cua_ax_act({ id: "e4", action: "set_value", value: "High" })   // pick the pop-up item
+cua_ax_act({ id: "e3", action: "set_value", value: "off" })    // turn the checkbox off
+cua_ax_act({ id: "e6", action: "press" })
+```
+
+It works on windows in the background without moving the pointer or taking
+the focus, and answers with the tree's changes, so a dialog it opens appears
+with ids for its buttons. Pass `screenshot: true` when you need to see the
+screen. An element whose role or name changed since the tree is refused:
+read the tree again.
+
+## Run a known sequence with cua_batch
+
+When you know the steps, send them in one `cua_batch`. It stops at the first
+step that fails and answers with one line per step and the tree's changes:
+
+```jsonc
+cua_batch({ steps: [
+  { do: "ax_act", id: "e2", action: "set_value", value: "Grace" },
+  { do: "ax_act", id: "e4", action: "set_value", value: "High" },
+  { do: "ax_act", id: "e6", action: "press" },
+  { do: "wait_for", role: "AXSheet" },                   // the dialog Apply opens
+  { do: "ax_act", name: "Don't Save", role: "button", action: "press" },
+  { do: "wait_for", role: "AXSheet", gone: true },
+  { do: "expect", name: "Saved" }
+] })
+```
+
+- Steps: `click`, `move`, `drag`, `type`, `key`, `scroll` (pixels from the
+  latest screenshot); `ax_act` by `id`, or by `name` and `role` for an
+  element a step opens; `wait_for` an element (`gone: true` for it to go,
+  `screenChange: true` for the screen to change, `timeoutMs` default 3000);
+  `expect` an element (`value` to check its value, `gone: true` for none).
+- Wait for a dialog before acting in it, and check the outcome with `expect`.
+- At most 32 steps. A batch of pixel steps only answers with a screenshot;
+  one that uses the tree answers with the tree's changes, and
+  `screenshot: true` adds the image.
+
+## Fall back to pixels
+
+Use screenshots and pixel actions when the tree does not list the control
+(custom-drawn views, canvases, games, many web pages), on sandboxes, and on
+Linux or Windows hosts, where `cua_ui_tree` reports that accessibility is
+unavailable.
 
 ## Every action returns its screenshot
 

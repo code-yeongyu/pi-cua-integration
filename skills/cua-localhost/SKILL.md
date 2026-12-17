@@ -29,7 +29,12 @@ and shell command happens on the real OS.
 ## Tools that work in this mode
 
 `cua_screenshot`, `cua_click`, `cua_move`, `cua_drag`, `cua_type`,
-`cua_key`, `cua_scroll` - all without a `sandbox` argument. The actions of
+`cua_key`, `cua_scroll`, `cua_batch`, and on macOS `cua_ui_tree` and
+`cua_ax_act` - all without a `sandbox` argument. The accessibility tools read
+and act on any app's window through macOS accessibility, also windows that
+are not in front, without moving the pointer; they need the Accessibility
+permission below and pyobjc's ApplicationServices, which cua's macOS input
+stack (pynput) already installs. The actions of
 one message run in order and stop at the first failure, so a click that
 missed cannot send the text typed after it to another window on your
 desktop. For host shell execution use Pi's built-in
