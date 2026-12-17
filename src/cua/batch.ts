@@ -18,8 +18,12 @@ interface ElementName {
 	readonly role?: string | undefined;
 }
 
-/** Elements a wait or check looks for: every given field must match; gone asks that none does. */
+/**
+ * Elements a wait or check looks for: the one listed as an id from the latest cua_ui_tree, or those every given
+ * field matches; value must then match too, and gone asks that none does.
+ */
 interface ElementCheck {
+	readonly id?: string | undefined;
 	readonly name?: string | undefined;
 	readonly role?: string | undefined;
 	readonly value?: string | undefined;
@@ -107,6 +111,7 @@ export function encodeStep(step: BatchStep): Record<string, unknown> {
 		case "wait_for":
 			return {
 				do: step.do,
+				id: step.id,
 				name: step.name,
 				role: step.role,
 				value: step.value,
@@ -115,7 +120,7 @@ export function encodeStep(step: BatchStep): Record<string, unknown> {
 				timeout_ms: step.timeoutMs,
 			};
 		case "expect":
-			return { do: step.do, name: step.name, role: step.role, value: step.value, gone: step.gone };
+			return { do: step.do, id: step.id, name: step.name, role: step.role, value: step.value, gone: step.gone };
 		default:
 			return unreachable(step);
 	}

@@ -46,6 +46,7 @@ class WaitFor:
 	selector: ax_tree.Selector
 	gone: bool
 	timeout_ms: int
+	element_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,14 @@ class WaitScreen:
 class Expect:
 	selector: ax_tree.Selector
 	gone: bool
+	element_id: str | None = None
+
+
+def named(selector: ax_tree.Selector, element_id: str | None) -> str:
+	"""What a wait or check looks for, as its messages name it: the selector, or the id and the value it must show."""
+	if element_id is None:
+		return selector.describe()
+	return element_id if selector.value is None else f"{element_id} ={ax_tree.quote(selector.value)}"
 
 
 Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect
@@ -107,13 +116,15 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 			case "reorder":
 				return Reorder(list_reorder.ReorderRequest.parse(raw))
 			case "wait_for" if raw.get("screen_change"):
-				if any(raw.get(field) is not None for field in ("name", "role", "value", "gone")):
-					raise ValueError("a screen_change wait takes no name, role, value or gone.")
+				if any(raw.get(field) is not None for field in ("id", "name", "role", "value", "gone")):
+					raise ValueError("a screen_change wait takes no id, name, role, value or gone.")
 				return WaitScreen(_timeout(raw))
 			case "wait_for":
-				return WaitFor(_selector(raw), raw.get("gone") is True, _timeout(raw))
+				selector, element_id = _check(raw)
+				return WaitFor(selector, raw.get("gone") is True, _timeout(raw), element_id)
 			case "expect":
-				return Expect(_selector(raw), raw.get("gone") is True)
+				selector, element_id = _check(raw)
+				return Expect(selector, raw.get("gone") is True, element_id)
 			case _:
 				raise ValueError(f"unknown step {kind!r}.")
 	except (ValueError, TypeError) as error:
@@ -122,12 +133,17 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 		raise ValueError(f"Step {index + 1}: missing field {error}.") from error
 
 
-def _selector(raw: Mapping[str, Any]) -> ax_tree.Selector:
+def _check(raw: Mapping[str, Any]) -> tuple[ax_tree.Selector, str | None]:
+	"""What a wait or check looks for: an element by its id from the latest tree, or by name, role and/or value; an id
+	may come with the value the element must show."""
 	value = raw.get("value")
 	selector = ax_tree.Selector(text_param(raw.get("name")), text_param(raw.get("role")), value if isinstance(value, str) else None)
-	if selector == ax_tree.Selector():
-		raise ValueError("name, role or value is required.")
-	return selector
+	element_id = text_param(raw.get("id"))
+	if element_id is not None and (selector.name is not None or selector.role is not None):
+		raise ValueError("an id names one element: give id or name and role, not both.")
+	if element_id is None and selector == ax_tree.Selector():
+		raise ValueError("id, name, role or value is required.")
+	return selector, element_id
 
 
 def _timeout(raw: Mapping[str, Any]) -> int:

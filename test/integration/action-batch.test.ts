@@ -275,6 +275,12 @@ result = run(test_daemon.${request})
 			raised: "ValueError",
 		},
 		{
+			case: "a check that names an element both by id and by name",
+			target: '{"target_kind": "localhost"}',
+			steps: '[{"do": "type", "text": "a"}, {"do": "expect", "id": "e2", "name": "Name"}]',
+			raised: "ValueError",
+		},
+		{
 			case: "an accessibility check on a sandbox",
 			target: '{"target_kind": "sandbox", "target_name": "vm"}',
 			steps: '[{"do": "click", "x": 1, "y": 1}, {"do": "expect", "name": "Saved"}]',
@@ -489,5 +495,72 @@ print(json.dumps([[step["ok"] for step in result["steps"]], base64.b64decode(sho
 `);
 		// then
 		expect(result).toEqual([[true, true], "look 4", "settled"]);
+	});
+
+	it("#given a form read into the tree #when a batch checks its field by id, sets it, waits for the new value and checks the old one #then checks by id read the field as it is now and a miss says what it shows", async () => {
+		// given
+		const source = `${FORM}
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "expect", "id": "e2", "value": "Ada"},
+	{"do": "ax_act", "id": "e2", "action": "set_value", "value": "Grace"},
+	{"do": "wait_for", "id": "e2", "value": "Grace", "timeout_ms": 500},
+	{"do": "expect", "id": "e2", "value": "Ada"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([[step["ok"], step.get("detail", step.get("error"))] for step in result["steps"]]))
+`);
+		// then
+		expect(result).toEqual([
+			[true, 'found AXTextField "Name"'],
+			[true, 'Set AXTextField "Name" to "Grace".'],
+			[true, 'found AXTextField "Name"'],
+			[false, 'Expected e2 ="Ada", but no element matches; AXTextField "Name" shows "Grace".'],
+		]);
+	});
+
+	it("#given a sheet read into the tree #when a batch presses its button by id, waits for that button to go, then waits for an id the tree never listed #then the first wait passes once the sheet closes and the second fails", async () => {
+		// given
+		const source = `${FORM}
+discard = El("AXButton", AXTitle="Discard", AXPosition=(420.0, 380.0), AXSize=(90.0, 24.0))
+sheet = El("AXSheet", discard, AXPosition=(300.0, 300.0), AXSize=(400.0, 200.0))
+discard.on_press = lambda: ax.later(2, lambda: window.children.remove(sheet))
+window.children.append(sheet)
+tree = run(test_daemon.handle_ui_tree(localhost))
+button = next(line[1 : line.index("]")] for line in elements(tree) if "Discard" in line)
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "id": button, "action": "press"},
+	{"do": "wait_for", "id": button, "gone": True, "timeout_ms": 2000},
+	{"do": "wait_for", "id": "e99", "timeout_ms": 500},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([button, [[step["ok"], step.get("detail", step.get("error"))] for step in result["steps"]]]))
+`);
+		// then
+		expect(result).toEqual([
+			"e2",
+			[
+				[true, 'Pressed AXButton "Discard".'],
+				[true, "e2 is gone"],
+				[false, "ElementError: e99 is not in the latest cua_ui_tree; call cua_ui_tree again."],
+			],
+		]);
+	});
+
+	it("#given a press that raises a permission sheet as the last step #when the batch runs #then every step passes and the result names the dialog left open", async () => {
+		// given
+		const source = `${PERMISSION}
+result = run(test_daemon.handle_batch({**localhost, "steps": [{"do": "ax_act", "name": "Next", "action": "press"}]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([[step["ok"] for step in result["steps"]], result.get("dialog")]))
+`);
+		// then
+		expect(result).toEqual([[true], `a sheet "${ASKS}" with the buttons "Don\u2019t Allow", "Allow"`]);
 	});
 });

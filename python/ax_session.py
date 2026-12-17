@@ -154,11 +154,16 @@ class AxSession:
 				case ax_tree.Selector() as selector:
 					return self._only_match(api, selector, app)
 
-	def find(self, selector: ax_tree.Selector, app: str | None) -> list[ax_tree.Node]:
-		"""The elements of the app's window (the frontmost app's when None) that a selector matches, read now."""
+	def find(self, selector: ax_tree.Selector, app: str | None, element_id: str | None = None) -> list[ax_tree.Node]:
+		"""The elements of the app's window (the frontmost app's when None) that a selector matches, read now; with an
+		id, only the element the latest tree listed as it."""
+		listed = None if element_id is None else self._listed.get(element_id)
+		if element_id is not None and listed is None:
+			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
 		api = self.api
 		with api.pool():
-			return self._find(api, selector, app)
+			found = self._find(api, selector, app)
+		return found if listed is None else [node for node in found if node.element == listed.element]
 
 	def peek(self, app: str | None) -> Scope:
 		"""Which window of the app (the frontmost app's when None) has the focus now, without reading its elements."""

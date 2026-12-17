@@ -65,6 +65,14 @@ export class CuaStepFailedError extends Error {
 	}
 }
 
+/** A cua_batch request that cannot run as written, such as a script step that does not parse; none of it ran. */
+export class CuaScriptError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "CuaScriptError";
+	}
+}
+
 export class CuaConfigValidationError extends Error {
 	constructor(message: string) {
 		super(message);

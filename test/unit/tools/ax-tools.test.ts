@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import { CuaActionSkippedError, CuaScriptError } from "../../../src/cua/errors.js";
 import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 
 const TREE = { text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed', revision: 2 };
+
+function textOf(result: { readonly content: ReadonlyArray<{ readonly type: string; readonly text?: string }> }) {
+	return result.content
+		.flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : []))
+		.join("\n");
+}
 
 describe("cua_ui_tree", () => {
 	it("#given every option #when the tree is asked for #then the daemon gets them in its wire shape and the tree text is the result", async () => {
@@ -35,6 +42,122 @@ describe("cua_ui_tree", () => {
 });
 
 describe("cua_batch", () => {
+	it("#given a script with option lines #when the batch runs #then its steps and options reach the daemon in the wire shape of JSON steps", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", {
+			script: "app BenchLab; set e6 9; pick e8 Medium; press e2; expect e3 = Ada; ondialog Save; shot",
+		});
+		// then
+		expect(calls).toEqual([
+			{
+				method: "batch",
+				params: {
+					target_kind: "localhost",
+					app: "BenchLab",
+					screenshot: true,
+					on_dialog: { press: ["Save"] },
+					steps: [
+						{ do: "ax_act", id: "e6", action: "set_value", value: "9" },
+						{ do: "ax_act", id: "e8", action: "set_value", value: "Medium" },
+						{ do: "ax_act", id: "e2", action: "press" },
+						{ do: "expect", id: "e3", value: "Ada" },
+					],
+				},
+				timeoutMs: 60_000,
+			},
+		]);
+	});
+
+	it.each([
+		{ case: "a script that does not parse", params: { script: "press e1; press Done" } },
+		{ case: "both script and steps", params: { script: "press e1", steps: [{ do: "ax_act", id: "e1" }] } },
+		{ case: "neither script nor steps", params: {} },
+		{ case: "app both as a parameter and in the script", params: { script: "app A; press e1", app: "B" } },
+	])(
+		"#given $case #when the batch is sent #then nothing reaches the daemon and the message's next action is skipped",
+		async ({ params }) => {
+			// given
+			const { daemon, calls } = fakeDaemon(() => ({ ok: true }));
+			const tools = localhostTools(daemon, new ActionGuard());
+			// when
+			const batch = run(tools, "cua_batch", params);
+			await expect(batch).rejects.toThrow(CuaScriptError);
+			const typing = run(tools, "cua_type", { text: "secret" });
+			// then
+			await expect(typing).rejects.toThrow(CuaActionSkippedError);
+			expect(calls).toEqual([]);
+		},
+	);
+
+	it("#given JSON ax_act steps with short or no action names #when the batch runs #then the daemon gets each action by its full name", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", {
+			steps: [
+				{ do: "ax_act", id: "e1", action: "pick", value: "High" },
+				{ do: "ax_act", id: "e2", action: "menu" },
+				{ do: "ax_act", id: "e3", value: "Ada" },
+				{ do: "ax_act", id: "e4" },
+			],
+		});
+		// then
+		expect(calls[0]?.params["steps"]).toEqual([
+			{ do: "ax_act", id: "e1", action: "set_value", value: "High" },
+			{ do: "ax_act", id: "e2", action: "show_menu" },
+			{ do: "ax_act", id: "e3", action: "set_value", value: "Ada" },
+			{ do: "ax_act", id: "e4", action: "press" },
+		]);
+	});
+
+	it.each([
+		{
+			case: "every step passes",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 3 },
+			],
+			open: {},
+			ends: true,
+		},
+		{
+			case: "its check misses",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: false, ms: 3, error: 'Expected "Status" ="Done", but no element matches.' },
+			],
+			open: {},
+			ends: false,
+		},
+		{
+			case: "a dialog is left open",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 3 },
+			],
+			open: { dialog: 'a sheet "Save changes?" with the buttons "Save", "Cancel"' },
+			ends: false,
+		},
+	])(
+		"#given a script ending in done and $case #when the batch runs #then the run ends with its answer only when everything passed",
+		async ({ steps, open, ends }) => {
+			// given
+			const { daemon } = fakeDaemon(() => ({ steps, tree: TREE, ...open }));
+			const tools = localhostTools(daemon, new ActionGuard());
+			// when
+			const result = await run(tools, "cua_batch", {
+				script: 'press e2; expect "Status" = Done; done Saved the plan',
+			});
+			// then
+			expect(result.terminate === true).toBe(ends);
+			expect(textOf(result).startsWith("Done: Saved the plan\n")).toBe(ends);
+		},
+	);
+
 	it("#given one step of every kind #when the batch runs #then each reaches the daemon in its wire shape and the call may last as long as its waits and reorders", async () => {
 		// given
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
@@ -140,7 +263,7 @@ describe("cua_batch", () => {
 			{
 				type: "text",
 				text: expect.stringContaining(
-					'1. press element "Next": ok (70 ms) - Pressed AXButton "Next". Brought BenchLab to the front first. Then answered a sheet "Allow Photos?" with "Don\'t Allow".',
+					'1. Pressed AXButton "Next". Brought BenchLab to the front first. Then answered a sheet "Allow Photos?" with "Don\'t Allow".',
 				),
 			},
 		]);
@@ -162,6 +285,32 @@ describe("cua_batch", () => {
 });
 
 describe("cua_ax_act", () => {
+	it.each([
+		{ params: { id: "e4", value: "High" }, step: { do: "ax_act", id: "e4", action: "set_value", value: "High" } },
+		{ params: { id: "e5", action: "menu" }, step: { do: "ax_act", id: "e5", action: "show_menu" } },
+		{ params: { id: "e2" }, step: { do: "ax_act", id: "e2", action: "press" } },
+	])("#given $params #when the action runs #then the daemon gets it by its full name", async ({ params, step }) => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4 }], tree: TREE }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_ax_act", params);
+		// then
+		expect(calls[0]?.params["steps"]).toEqual([step]);
+	});
+
+	it("#given done #when the action passes #then the run ends with its answer", async () => {
+		// given
+		const detail = 'Pressed AXButton "Submit".';
+		const { daemon } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4, detail }], tree: TREE }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_ax_act", { id: "e9", done: "Submitted" });
+		// then
+		expect(result.terminate).toBe(true);
+		expect(textOf(result).startsWith("Done: Submitted\n")).toBe(true);
+	});
+
 	it("#given an action on a listed element #when it runs #then it is a one-step batch without a screenshot and the result is the action's detail and the tree's changes", async () => {
 		// given
 		const detail = 'Picked "High" in AXPopUpButton "Priority".';

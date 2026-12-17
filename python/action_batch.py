@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK - the daemon runs on asyncio and stays dependency-free aside from cua
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
 from .ax_session import AxSession, Snapshot
 from .batch_dialogs import Watch
-from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen
+from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen, named
 from .host_input import HostInput
 from .input_actions import Kind, assert_never
 from .screen_geometry import Geometry
@@ -51,12 +51,14 @@ class Host:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-	"""One log entry per step that ran, then what the end looked like, and why an observation is missing."""
+	"""One log entry per step that ran, then what the end looked like, why an observation is missing, and the dialog
+	left open at the end, if any."""
 
 	log: list[dict[str, Any]]
 	screen: Settled | Look | None
 	tree: dict[str, Any] | None
 	errors: dict[str, str]
+	dialog: str | None = None
 
 
 async def run(plan: Plan, host: Host) -> Outcome:
@@ -109,7 +111,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 				log.append({"ok": False, "ms": 0, "error": f"Not run: {reason}; answer it with cua_ax_act, or pass onDialog."})
 			break
 	failed = not log[-1]["ok"]
-	outcome = Outcome(log, None, None, {})
+	outcome = Outcome(log, None, None, {}, None if watch is None or watch.open is None else watch.open.describe())
 	if plan.screenshot:
 		ended_waiting = not failed and isinstance(plan.steps[len(log) - 1], WaitScreen)
 		outcome = await _observe_screen(outcome, host, None if failed else base, waited if ended_waiting else None)
@@ -162,7 +164,10 @@ def _planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
 				| Reorder(request=list_reorder.ReorderRequest(target=ax_tree.Selector() as selector))
 			):
 				return selector
-			case WaitFor(selector=selector, gone=False) | Expect(selector=selector, gone=False):
+			case (
+				WaitFor(selector=selector, gone=False, element_id=None)
+				| Expect(selector=selector, gone=False, element_id=None)
+			):
 				return selector
 			case AxAct() | Reorder() | WaitFor() | Expect() | Input() | WaitScreen():
 				return None
@@ -196,22 +201,25 @@ def _act(host: Host, request: ax_actions.ActRequest) -> str:
 		return ax_actions.perform(api, node, request)
 
 
-async def _find(host: Host, selector: ax_tree.Selector) -> list[ax_tree.Node]:
-	return await asyncio.to_thread(host.session.find, selector, host.app)
+async def _find(host: Host, selector: ax_tree.Selector, element_id: str | None = None) -> list[ax_tree.Node]:
+	return await asyncio.to_thread(host.session.find, selector, host.app, element_id)
 
 
 async def _wait_for(host: Host, step: WaitFor, watch: Watch | None) -> str:
 	deadline = host.clock.now() + step.timeout_ms / 1000
-	described = f"{step.selector.describe()}{' to go' if step.gone else ''}"
+	shown = named(step.selector, step.element_id)
+	described = f"{shown}{' to go' if step.gone else ''}"
+	# An id names an element of the latest tree, so a dialog that came up since cannot be the one the wait plans for.
+	planned = None if step.gone or step.element_id is not None else step.selector
 	while True:
-		found = await _find(host, step.selector)
+		found = await _find(host, step.selector, step.element_id)
 		if bool(found) != step.gone:
-			return f"{step.selector.describe()} is gone" if step.gone else f"found {ax_tree.label(found[0])}"
-		if watch is not None and (opened := await watch.look(None if step.gone else step.selector)) is not None:
+			return f"{shown} is gone" if step.gone else f"found {ax_tree.label(found[0])}"
+		if watch is not None and (opened := await watch.look(planned)) is not None:
 			raise StepFailed(f"{opened.describe()} came up while waiting for {described}.")
 		if host.clock.now() >= deadline:
 			state = "is still there" if step.gone else "did not appear"
-			raise StepFailed(f"{step.selector.describe()} {state} within {step.timeout_ms} ms.")
+			raise StepFailed(f"{shown} {state} within {step.timeout_ms} ms.")
 		await host.clock.sleep(POLL_MS / 1000)
 
 
@@ -224,8 +232,8 @@ async def _wait_screen(host: Host, step: WaitScreen, base: Look | None) -> Settl
 
 
 async def _expect(host: Host, step: Expect) -> str:
-	found = await _find(host, step.selector)
-	described = step.selector.describe()
+	found = await _find(host, step.selector, step.element_id)
+	described = named(step.selector, step.element_id)
 	if step.gone:
 		if found:
 			raise StepFailed(f"Expected no {described}, but found {ax_tree.label(found[0])}.")
@@ -233,7 +241,7 @@ async def _expect(host: Host, step: Expect) -> str:
 	if found:
 		return f"found {ax_tree.label(found[0])}"
 	selector = step.selector
-	near = [] if selector.value is None else await _find(host, ax_tree.Selector(selector.name, selector.role))
+	near = [] if selector.value is None else await _find(host, ax_tree.Selector(selector.name, selector.role), step.element_id)
 	shows = "".join(f"; {ax_tree.label(node)} shows {ax_tree.quote(node.value or '')}" for node in near[:3])
 	raise StepFailed(f"Expected {described}, but no element matches{shows}.")
 
@@ -248,8 +256,8 @@ async def _observe_screen(outcome: Outcome, host: Host, base: Look | None, waite
 		else:
 			screen = await host.look()
 	except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the steps already ran, so the batch must still answer
-		return Outcome(outcome.log, None, outcome.tree, {**outcome.errors, "screenshot_error": f"{type(error).__name__}: {error}"})
-	return Outcome(outcome.log, screen, outcome.tree, outcome.errors)
+		return replace(outcome, errors={**outcome.errors, "screenshot_error": f"{type(error).__name__}: {error}"})
+	return replace(outcome, screen=screen)
 
 
 async def _observe_tree(
@@ -262,8 +270,8 @@ async def _observe_tree(
 		snapshot = await (_settled_tree(host, geometry, before) if settle else _read_tree(host, geometry))
 		tree = host.session.answer(snapshot, since=since if snapshot.scope.dialog is None else None)
 	except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the steps already ran, so the batch must still answer
-		return Outcome(outcome.log, outcome.screen, None, {**outcome.errors, "tree_error": f"{type(error).__name__}: {error}"})
-	return Outcome(outcome.log, outcome.screen, tree, outcome.errors)
+		return replace(outcome, errors={**outcome.errors, "tree_error": f"{type(error).__name__}: {error}"})
+	return replace(outcome, tree=tree)
 
 
 async def _read_tree(host: Host, geometry: Geometry | None) -> Snapshot:

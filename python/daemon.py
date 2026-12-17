@@ -379,6 +379,8 @@ class Daemon:
 			result["tree"] = outcome.tree
 		if outcome.screen is not None:
 			result["screenshot"] = self._shown(key, outcome.screen)
+		if outcome.dialog is not None:
+			result["dialog"] = outcome.dialog
 		return result
 
 	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:

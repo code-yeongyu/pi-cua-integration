@@ -1,6 +1,6 @@
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 
-import type { BatchStep } from "../cua/batch.js";
+import type { AxAction, BatchStep } from "../cua/batch.js";
 import { unreachable } from "../cua/errors.js";
 import { ModifiersParam, MouseButtonParam } from "./click.js";
 import { pointParam } from "./drag.js";
@@ -12,20 +12,48 @@ const value = Type.Optional(
 	Type.String({ description: "The element's exact value as cua_ui_tree shows it: text without quotes, on or off." }),
 );
 const gone = Type.Optional(Type.Boolean({ description: "Look for no element matching instead." }));
+const checkedId = Type.Optional(
+	Type.String({ description: "Element id from the latest cua_ui_tree, instead of name and role." }),
+);
 
 export const AxActionParam = Type.Union(
 	[
 		Type.Literal("press"),
+		Type.Literal("set"),
+		Type.Literal("pick"),
 		Type.Literal("set_value"),
 		Type.Literal("focus"),
+		Type.Literal("menu"),
 		Type.Literal("show_menu"),
 		Type.Literal("select"),
 	],
 	{
 		description:
-			"press: a button, checkbox, radio button or menu item. set_value: text for a field, the title of the pop-up or menu item to pick, on or off for a checkbox, a number for a slider; on a table row, the text of its editable cell. focus: give it the keyboard focus (a row: its editable cell). show_menu: open its context menu. select: make a table or outline row the selected one, as a click on it would.",
+			"Default: press, or set when value is given. press: a button, checkbox, radio button or menu item. set (pick, set_value): text for a field, the title of the pop-up or menu item to pick, on or off for a checkbox, a number for a slider; on a table row, the text of its editable cell. focus: the keyboard focus (a row: its editable cell). menu (show_menu): its context menu. select: make a table or outline row the selected one, as a click would.",
 	},
 );
+
+export type AxActionName = Static<typeof AxActionParam>;
+
+/** What each action name the tools take means: set and pick are set_value, menu is show_menu. */
+export const AX_ACTIONS: Readonly<Record<AxActionName, AxAction>> = {
+	press: "press",
+	set: "set_value",
+	pick: "set_value",
+	set_value: "set_value",
+	focus: "focus",
+	menu: "show_menu",
+	show_menu: "show_menu",
+	select: "select",
+};
+
+/** The action a name means; without a name, press, or set_value when there is a value to set. */
+export function axAction(name: AxActionName | undefined, value: string | undefined): AxAction {
+	if (name !== undefined) {
+		return AX_ACTIONS[name];
+	}
+	return value === undefined ? "press" : "set_value";
+}
 
 export const BatchStepParam = Type.Union([
 	Type.Object(
@@ -61,8 +89,8 @@ export const BatchStepParam = Type.Union([
 			),
 			name,
 			role,
-			action: AxActionParam,
-			value: Type.Optional(Type.String({ description: "The value for set_value." })),
+			action: Type.Optional(AxActionParam),
+			value: Type.Optional(Type.String({ description: "The value to set." })),
 		},
 		strict,
 	),
@@ -89,6 +117,7 @@ export const BatchStepParam = Type.Union([
 	Type.Object(
 		{
 			do: Type.Literal("wait_for"),
+			id: checkedId,
 			name,
 			role,
 			value,
@@ -102,8 +131,13 @@ export const BatchStepParam = Type.Union([
 		},
 		strict,
 	),
-	Type.Object({ do: Type.Literal("expect"), name, role, value, gone }, strict),
+	Type.Object({ do: Type.Literal("expect"), id: checkedId, name, role, value, gone }, strict),
 ]);
+
+/** A JSON step as the daemon takes it: an ax_act's action by its full name. */
+export function batchStep(step: Static<typeof BatchStepParam>): BatchStep {
+	return step.do === "ax_act" ? { ...step, action: axAction(step.action, step.value) } : step;
+}
 
 export function describeStep(step: BatchStep): string {
 	switch (step.do) {
@@ -123,9 +157,9 @@ export function describeStep(step: BatchStep): string {
 		case "scroll":
 			return `scroll (${step.dx ?? 0}, ${step.dy ?? 0}) at (${step.x}, ${step.y})`;
 		case "ax_act":
-			return `${step.action} ${step.id ?? describeElement({ name: step.name, role: step.role })}`;
+			return `${step.action} ${describeElement({ id: step.id, name: step.name, role: step.role })}`;
 		case "reorder":
-			return `reorder ${step.id ?? describeElement({ name: step.name, role: step.role })} into ${step.order.join(", ")}`;
+			return `reorder ${describeElement(step)} into ${step.order.join(", ")}`;
 		case "wait_for":
 			return step.screenChange === true
 				? "wait for a screen change"
@@ -138,11 +172,12 @@ export function describeStep(step: BatchStep): string {
 }
 
 function describeElement(element: {
+	readonly id?: string | undefined;
 	readonly name?: string | undefined;
 	readonly role?: string | undefined;
 	readonly value?: string | undefined;
 }): string {
-	const parts = [element.role ?? "element"];
+	const parts = [element.id ?? element.role ?? "element"];
 	if (element.name !== undefined) {
 		parts.push(JSON.stringify(element.name));
 	}
