@@ -52,6 +52,11 @@ const localhostConfig = {
 	properties: {
 		confirmDestructive: { type: "boolean", default: true },
 		background: { type: "boolean", default: false },
+		observeOnStart: {
+			type: "boolean",
+			description:
+				"Start each run on a macOS host with the accessibility tree of the app the prompt names (else the frontmost window). Default true in localhost mode.",
+		},
 	},
 };
 

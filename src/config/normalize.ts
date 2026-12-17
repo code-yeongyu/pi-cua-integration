@@ -30,6 +30,8 @@ export interface ResolvedLocalhostConfig {
 	readonly confirmDestructive: boolean;
 	/** Leave the front to the user: input never activates an app first. */
 	readonly background: boolean;
+	/** Start each run with the accessibility tree of the window its prompt is about (macOS host). */
+	readonly observeOnStart: boolean;
 }
 
 export interface ResolvedPythonConfig {
@@ -83,6 +85,7 @@ export function normalizeConfig(input: CuaConfig | undefined): ResolvedCuaConfig
 	const localhost: ResolvedLocalhostConfig = {
 		confirmDestructive: input?.localhost?.confirmDestructive ?? true,
 		background: input?.localhost?.background ?? false,
+		observeOnStart: input?.localhost?.observeOnStart ?? mode === "localhost",
 	};
 
 	const python: ResolvedPythonConfig = {

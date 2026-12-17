@@ -80,6 +80,15 @@ export class CuaConfigValidationError extends Error {
 	}
 }
 
+/** Whether a daemon call went unanswered: the daemon reported an error, did not answer in time, or has exited. */
+export function isDaemonFailure(error: unknown): boolean {
+	return (
+		error instanceof CuaDaemonRpcError ||
+		error instanceof CuaDaemonRequestTimeoutError ||
+		error instanceof CuaDaemonExitError
+	);
+}
+
 export function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }

@@ -76,10 +76,6 @@ export function createBatchTool(manager: SandboxManager, client: CuaClient, guar
 		name: "cua_batch",
 		label: "Cua: batch",
 		description: DESCRIPTION,
-		promptGuidelines: [
-			"Screen tasks: send the steps you can already name as one cua_batch script, and write no text between cua calls.",
-			"Finish a screen task in its last cua_batch: check the outcome with expect steps, then end the script with done <one-line answer>; when every step passes, the run ends there. Otherwise reply in one short line.",
-		],
 		parameters: BatchParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

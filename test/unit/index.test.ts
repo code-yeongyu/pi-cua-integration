@@ -23,13 +23,14 @@ function makeFakePi(): FakePi {
 }
 
 describe("piCuaIntegrationExtension factory", () => {
-	it("#given a fresh pi instance #when factory runs #then resources_discover, turn and session lifecycle hooks register", () => {
+	it("#given a fresh pi instance #when factory runs #then resources_discover, agent start, turn and session lifecycle hooks register", () => {
 		// given
 		const pi = makeFakePi();
 		// when
 		piCuaIntegrationExtension(pi as never);
 		// then
 		expect(pi.handlers.has("resources_discover")).toBe(true);
+		expect(pi.handlers.has("before_agent_start")).toBe(true);
 		expect(pi.handlers.has("turn_start")).toBe(true);
 		expect(pi.handlers.has("session_start")).toBe(true);
 		expect(pi.handlers.has("session_shutdown")).toBe(true);

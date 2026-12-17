@@ -11,6 +11,12 @@ import {
 	installCommand,
 } from "./cua/setup-diagnostics.js";
 import type { ExtensionAPI } from "./pi/index.js";
+import {
+	type AgentStartHandler,
+	createAgentStartHandler,
+	startTreeTarget,
+	warmStartTree,
+} from "./prompt/agent-start.js";
 import { SandboxManager } from "./sandbox/manager.js";
 import { resolveMode } from "./sandbox/mode.js";
 import { getSkillPaths, getSkillRoot } from "./skills/paths.js";
@@ -21,6 +27,7 @@ interface ExtensionState {
 	daemon: DaemonHandle;
 	client: CuaClient;
 	manager: SandboxManager;
+	agentStart: AgentStartHandler;
 }
 
 let state: ExtensionState | undefined;
@@ -47,6 +54,8 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 	pi.on("resources_discover", async () => {
 		return { skillPaths: Array.from(getSkillPaths()) };
 	});
+
+	pi.on("before_agent_start", async (event) => state?.agentStart(event));
 
 	pi.on("session_start", async (_event, ctx) => {
 		const loaded = await loadConfig({ cwd: ctx.cwd });
@@ -105,7 +114,17 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 			env: process.env,
 		});
 
-		state = { daemon, client, manager };
+		const observed = startTreeTarget(manager, process.platform);
+		if (observed !== undefined) {
+			await warmStartTree(client, observed);
+		}
+		const agentStart = createAgentStartHandler({
+			manager,
+			client,
+			platform: process.platform,
+			activeTools: () => pi.getActiveTools(),
+		});
+		state = { daemon, client, manager, agentStart };
 
 		registerAllTools(pi, { manager, client, guard });
 		registerCuaCommand(pi, {

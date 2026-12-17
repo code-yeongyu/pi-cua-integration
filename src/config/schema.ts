@@ -92,6 +92,12 @@ export const LocalhostConfigSchema = Type.Object(
 					"When true, the agent works while you keep using the Mac: no input brings an app to the front first. Default false: a click, hover, drag or accessibility action first activates the app it goes to.",
 			}),
 		),
+		observeOnStart: Type.Optional(
+			Type.Boolean({
+				description:
+					"When true, each run on a macOS host starts with the accessibility tree that cua_ui_tree would list for the one app with a window the prompt names (else the frontmost window), so the model need not ask for it first. Default true in localhost mode.",
+			}),
+		),
 	},
 	{ additionalProperties: false, description: "Localhost (unsandboxed) mode settings." },
 );

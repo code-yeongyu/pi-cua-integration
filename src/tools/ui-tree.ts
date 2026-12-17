@@ -1,6 +1,7 @@
 import { type Static, Type } from "typebox";
 
 import type { CuaClient } from "../cua/client.js";
+import type { UiTree } from "../cua/responses.js";
 import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 import { textResult } from "./result.js";
@@ -38,6 +39,11 @@ export const UiTreeParams = Type.Object(
 
 export type UiTreeInput = Static<typeof UiTreeParams>;
 
+/** A tree as cua_ui_tree answers with it: that its app was brought to the front, if it was, above the tree. */
+export function treeText(tree: UiTree): string {
+	return tree.front === undefined ? tree.text : `${tree.front}\n${tree.text}`;
+}
+
 export function createUiTreeTool(manager: SandboxManager, client: CuaClient): ToolDefinition {
 	return defineTool({
 		name: "cua_ui_tree",
@@ -53,7 +59,7 @@ export function createUiTreeTool(manager: SandboxManager, client: CuaClient): To
 				since: params.since,
 				maxNodes: params.maxNodes,
 			});
-			return textResult(tree.front === undefined ? tree.text : `${tree.front}\n${tree.text}`);
+			return textResult(treeText(tree));
 		},
 	});
 }
