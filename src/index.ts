@@ -4,17 +4,30 @@ import { type CuaClient, createCuaClient } from "./cua/client.js";
 import { type DaemonHandle, startDaemon } from "./cua/daemon.js";
 import { errorMessage } from "./cua/errors.js";
 import { PYTHON_DAEMON_SCRIPT } from "./cua/paths.js";
-import { describeMissingCua, describeStartFailure } from "./cua/setup-diagnostics.js";
+import {
+	describeIncompatibleCua,
+	describeMissingCua,
+	describeStartFailure,
+	installCommand,
+} from "./cua/setup-diagnostics.js";
 import type { ExtensionAPI } from "./pi/index.js";
+import {
+	type AgentStartHandler,
+	createAgentStartHandler,
+	startTreeTarget,
+	warmStartTree,
+} from "./prompt/agent-start.js";
 import { SandboxManager } from "./sandbox/manager.js";
 import { resolveMode } from "./sandbox/mode.js";
 import { getSkillPaths, getSkillRoot } from "./skills/paths.js";
+import { ActionGuard } from "./tools/action-guard.js";
 import { registerAllTools } from "./tools/index.js";
 
 interface ExtensionState {
 	daemon: DaemonHandle;
 	client: CuaClient;
 	manager: SandboxManager;
+	agentStart: AgentStartHandler;
 }
 
 let state: ExtensionState | undefined;
@@ -33,9 +46,16 @@ function buildPythonEnv(
 }
 
 export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
+	const guard = new ActionGuard();
+	pi.on("turn_start", () => {
+		guard.reset();
+	});
+
 	pi.on("resources_discover", async () => {
 		return { skillPaths: Array.from(getSkillPaths()) };
 	});
+
+	pi.on("before_agent_start", async (event) => state?.agentStart(event));
 
 	pi.on("session_start", async (_event, ctx) => {
 		const loaded = await loadConfig({ cwd: ctx.cwd });
@@ -77,7 +97,11 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 
 		if (!daemon.ready.cuaAvailable) {
 			ctx.ui.notify(
-				`[pi-cua] Cua Python package is not available (${daemon.ready.cuaImportError ?? "import failed"}). ${describeMissingCua(interpreter, daemon.ready.pythonVersion)}`,
+				`[pi-cua] Cua Python package is not available (${daemon.ready.cuaImportError ?? "import failed"}). ${
+					daemon.ready.cuaIncompatible === true
+						? describeIncompatibleCua(interpreter, daemon.ready.cuaVersion)
+						: describeMissingCua(interpreter, daemon.ready.pythonVersion)
+				}`,
 				"warning",
 			);
 		}
@@ -90,14 +114,25 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 			env: process.env,
 		});
 
-		state = { daemon, client, manager };
+		const observed = startTreeTarget(manager, process.platform);
+		if (observed !== undefined) {
+			await warmStartTree(client, observed);
+		}
+		const agentStart = createAgentStartHandler({
+			manager,
+			client,
+			platform: process.platform,
+			activeTools: () => pi.getActiveTools(),
+		});
+		state = { daemon, client, manager, agentStart };
 
-		registerAllTools(pi, { manager, client });
+		registerAllTools(pi, { manager, client, guard });
 		registerCuaCommand(pi, {
 			manager,
 			daemonVersion: daemon.ready.version,
 			cuaAvailable: daemon.ready.cuaAvailable,
 			cuaVersion: daemon.ready.cuaVersion,
+			installCommand: installCommand(interpreter),
 		});
 
 		ctx.ui.notify(`[pi-cua] ready (mode=${resolution.mode}, skill paths=${getSkillRoot()})`, "info");

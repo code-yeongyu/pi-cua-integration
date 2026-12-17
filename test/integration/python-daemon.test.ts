@@ -1,29 +1,12 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-const execFileAsync = promisify(execFile);
-const daemonPath = fileURLToPath(new URL("../../python/daemon.py", import.meta.url));
-const pythonExecutable = process.env["PI_CUA_PYTHON"] ?? "python3";
-
-async function runPythonSnippet(source: string): Promise<unknown> {
-	const result = await execFileAsync(pythonExecutable, ["-c", source], {
-		env: { ...process.env, PI_CUA_DAEMON_PATH: daemonPath },
-		encoding: "utf8",
-		maxBuffer: 1024 * 1024,
-	});
-	const stderr = String(result.stderr).trim();
-	if (stderr.length > 0) {
-		throw new Error(stderr);
-	}
-	return JSON.parse(String(result.stdout));
-}
+import { daemonPath, pythonExecutable, runPythonSnippet } from "./python-snippet.js";
 
 describe("python daemon control handlers", () => {
-	it("#given PNG bytes screenshot #when handled #then returns real image dimensions", async () => {
+	it("#given PNG bytes screenshot #when handled #then passes the PNG through with its real dimensions", async () => {
 		// given
 		const source = `
 import asyncio
@@ -49,14 +32,19 @@ class TestDaemon(daemon.Daemon):
 
 async def main():
 	result = await TestDaemon().handle_screenshot({})
-	print(json.dumps({"width": result["width"], "height": result["height"], "has_png": bool(result["png_b64"])}))
+	print(json.dumps({
+		"width": result["width"],
+		"height": result["height"],
+		"mime": result["mime"],
+		"same_bytes": base64.b64decode(result["data_b64"]) == png_bytes,
+	}))
 
 asyncio.run(main())
 `;
 		// when
 		const result = await runPythonSnippet(source);
 		// then
-		expect(result).toEqual({ width: 1, height: 2, has_png: true });
+		expect(result).toEqual({ width: 1, height: 2, mime: "image/png", same_bytes: true });
 	});
 
 	it("#given key chord string #when handled #then modifiers are held with the action key", async () => {

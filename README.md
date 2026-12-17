@@ -20,8 +20,8 @@ Cua ([trycua/cua](https://github.com/trycua/cua)) computer-use integration for t
 ## Requirements
 
 - Node.js `>=22.19.0` (the pi runtime's minimum).
-- Python `>=3.12,<3.14` (3.12 or 3.13) with the [`cua`](https://pypi.org/project/cua/) package. Current `cua` releases require this range: Python 3.14 is not supported yet, and on Python 3.11 pip silently resolves the historical `cua==0.1.0`, which does not provide the `import cua` surface the daemon needs.
-- Install `cua` into the **same interpreter** the extension launches. The extension runs `python.executable` from the config (default `python3`); see [docs/CONFIG.md](docs/CONFIG.md#python).
+- Python `>=3.12,<3.14` (3.12 or 3.13) with the pinned cua stack in [`python/requirements.txt`](python/requirements.txt) (`cua==0.1.6`, `cua-sandbox>=0.8,<0.9`, plus the fast-capture packages). Do not `pip install --upgrade cua`: `cua-sandbox` dropped `Localhost` in 0.9.1, so current `cua` releases import fine but every tool fails. Python 3.14 is not supported yet, and on Python 3.11 pip silently resolves the historical `cua==0.1.0`, which does not provide the `import cua` surface the daemon needs.
+- Install the stack into the **same interpreter** the extension launches. The extension runs `python.executable` from the config (default `python3`); see [docs/CONFIG.md](docs/CONFIG.md#python). The session warning and `/cua` print the exact command with this package's absolute requirements path.
 
 ## Quick start
 
@@ -30,7 +30,8 @@ Cua ([trycua/cua](https://github.com/trycua/cua)) computer-use integration for t
 pi install git:github.com/code-yeongyu/pi-cua-integration
 # or, with senpi:
 senpi install git:github.com/code-yeongyu/pi-cua-integration
-python3 -m pip install --upgrade cua   # python3 must be 3.12 or 3.13
+# python3 must be 3.12 or 3.13; <package dir> is where pi cloned the package
+python3 -m pip install -r <package dir>/python/requirements.txt
 
 # 2. (Optional) project policy
 mkdir -p .pi && cat > .pi/cua.jsonc <<'EOF'
@@ -51,10 +52,10 @@ When the session starts you should see `[pi-cua] ready (mode=local, ...)`.
 
 ### Windows
 
-On Windows `python3` is often missing or resolves to the Microsoft Store execution alias, which makes the daemon fail to start (`cua python daemon exited (code=9009)`). Install `cua` with one exact interpreter and point `python.executable` at that same interpreter:
+On Windows `python3` is often missing or resolves to the Microsoft Store execution alias, which makes the daemon fail to start (`cua python daemon exited (code=9009)`). Install the pinned stack with one exact interpreter and point `python.executable` at that same interpreter:
 
 ```powershell
-C:\Path\To\Python313\python.exe -m pip install --upgrade cua
+C:\Path\To\Python313\python.exe -m pip install -r C:\Path\To\pi-cua-integration\python\requirements.txt
 ```
 
 ```jsonc
@@ -73,13 +74,18 @@ C:\Path\To\Python313\python.exe -m pip install --upgrade cua
 | `cua_sandbox_start`  | Start (or reconnect) a sandbox                   |
 | `cua_sandbox_stop`   | Destroy a sandbox                                |
 | `cua_sandbox_list`   | List active sandboxes                            |
-| `cua_screenshot`     | Capture a PNG screenshot                         |
-| `cua_click`          | Click at (x, y)                                  |
+| `cua_screenshot`     | Capture a model-size screenshot                  |
+| `cua_click`          | Click at (x, y), optionally holding modifiers    |
+| `cua_move`           | Move the pointer without clicking (hover)        |
+| `cua_drag`           | Drag from one point to another                   |
 | `cua_type`           | Type text                                        |
 | `cua_key`            | Press a key chord (`ctrl+s`, `Return`, etc.)     |
 | `cua_scroll`         | Scroll at coordinates                            |
+| `cua_ui_tree`        | List a window's controls and text (macOS host)   |
+| `cua_ax_act`         | Press, set, pick or select by id (macOS host)    |
+| `cua_batch`          | Run a script of up to 32 steps, ending in done   |
 
-See [docs/TOOLS.md](docs/TOOLS.md) for full schemas and examples.
+Each input tool returns a screenshot once the screen settles after the action, so the model sees the result without another turn; actions in one message run in order and stop at the first failure. On a macOS host, `cua_ui_tree` lists a window's controls with ids, values, tooltips and pixel positions as text (bringing a named app to the front first), `cua_ax_act` presses or sets one of them through accessibility (or acts in background windows with `localhost.background`), and `cua_batch` runs a known sequence written as a short script, such as `set e6 9; pick e8 Medium; press e2; expect e3 = Ada; done Saved`, with waits and checks in one call, including putting a list's rows in order by name, stopping at a dialog that comes up or answering it with `ondialog`; both answer with what changed in the tree. A batch that ends in `done` and passes every step ends the run without another model turn. In localhost mode on macOS each run starts with the tree of the app its prompt names, or of the frontmost window (`localhost.observeOnStart`), so the model can act in its first call. See [docs/TOOLS.md](docs/TOOLS.md) for full schemas and examples.
 
 ## Skills
 

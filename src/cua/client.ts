@@ -1,114 +1,41 @@
+import { type BatchStep, batchTimeoutMs, encodeOnDialog, encodeStep, type OnDialog } from "./batch.js";
 import type { DaemonHandle } from "./daemon.js";
+import {
+	type AfterAction,
+	type BatchResult,
+	decodeAfterAction,
+	decodeBatchResult,
+	decodeListSandboxesResult,
+	decodePingResult,
+	decodeScreenshotResult,
+	decodeShellResult,
+	decodeStartSandboxResult,
+	decodeUiTree,
+	type SandboxSummary,
+	type ScreenshotResult,
+	type ShellResult,
+	type UiTree,
+} from "./responses.js";
 
-export interface SandboxSummary {
-	readonly name: string;
-	readonly mode: "local" | "cloud";
-	readonly osType: string;
-	readonly status: string;
-	readonly createdAt: number;
+/** A sandbox by name, or the host; background leaves the host's front app to the user (localhost.background). */
+export type Target =
+	| { readonly kind: "sandbox"; readonly name: string }
+	| { readonly kind: "localhost"; readonly background: boolean };
+
+/** A pixel in the latest screenshot. */
+export interface Point {
+	readonly x: number;
+	readonly y: number;
 }
 
-export interface ScreenshotResult {
-	readonly pngBase64: string;
-	readonly width: number;
-	readonly height: number;
-}
-
-export interface ShellResult {
-	readonly stdout: string;
-	readonly stderr: string;
-	readonly exitCode: number;
-}
-
-export type Target = { readonly kind: "sandbox"; readonly name: string } | { readonly kind: "localhost" };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
-
-function expectRecord(value: unknown, method: string): Record<string, unknown> {
-	if (!isRecord(value)) {
-		throw new Error(`Invalid cua daemon response for ${method}: expected object`);
-	}
-	return value;
-}
-
-function expectString(value: unknown, method: string, field: string): string {
-	if (typeof value !== "string") {
-		throw new Error(`Invalid cua daemon response for ${method}: expected string field '${field}'`);
-	}
-	return value;
-}
-
-function expectNumber(value: unknown, method: string, field: string): number {
-	if (typeof value !== "number") {
-		throw new Error(`Invalid cua daemon response for ${method}: expected number field '${field}'`);
-	}
-	return value;
-}
-
-function isSandboxMode(value: unknown): value is SandboxSummary["mode"] {
-	return value === "local" || value === "cloud";
-}
-
-function decodePingResult(value: unknown): { ok: boolean; daemonVersion: string } {
-	const record = expectRecord(value, "ping");
-	if (typeof record["ok"] !== "boolean") {
-		throw new Error("Invalid cua daemon response for ping: expected boolean field 'ok'");
-	}
-	return { ok: record["ok"], daemonVersion: expectString(record["daemon_version"], "ping", "daemon_version") };
-}
-
-function decodeStartSandboxResult(value: unknown): { name: string } {
-	const record = expectRecord(value, "start_sandbox");
-	return { name: expectString(record["name"], "start_sandbox", "name") };
-}
-
-function decodeListSandboxesResult(value: unknown): ReadonlyArray<SandboxSummary> {
-	const record = expectRecord(value, "list_sandboxes");
-	const sandboxes = record["sandboxes"];
-	if (!Array.isArray(sandboxes)) {
-		throw new Error("Invalid cua daemon response for list_sandboxes: expected array field 'sandboxes'");
-	}
-	return sandboxes.map((entry) => {
-		const sandbox = expectRecord(entry, "list_sandboxes");
-		const mode = sandbox["mode"];
-		if (!isSandboxMode(mode)) {
-			throw new Error("Invalid cua daemon response for list_sandboxes: expected sandbox mode 'local' or 'cloud'");
-		}
-		return {
-			name: expectString(sandbox["name"], "list_sandboxes", "name"),
-			mode,
-			osType: expectString(sandbox["os_type"], "list_sandboxes", "os_type"),
-			status: expectString(sandbox["status"], "list_sandboxes", "status"),
-			createdAt: expectNumber(sandbox["created_at"], "list_sandboxes", "created_at"),
-		};
-	});
-}
-
-function decodeScreenshotResult(value: unknown): ScreenshotResult {
-	const record = expectRecord(value, "screenshot");
-	return {
-		pngBase64: expectString(record["png_b64"], "screenshot", "png_b64"),
-		width: expectNumber(record["width"], "screenshot", "width"),
-		height: expectNumber(record["height"], "screenshot", "height"),
-	};
-}
-
-function decodeShellResult(value: unknown): ShellResult {
-	const record = expectRecord(value, "shell");
-	return {
-		stdout: expectString(record["stdout"], "shell", "stdout"),
-		stderr: expectString(record["stderr"], "shell", "stderr"),
-		exitCode: expectNumber(record["exit_code"], "shell", "exit_code"),
-	};
-}
+/** Keys a click can hold; cmd is Command on macOS and the Super/Windows key elsewhere. */
+export type Modifier = "shift" | "ctrl" | "alt" | "cmd";
 
 function encodeTarget(target: Target): Record<string, unknown> {
 	if (target.kind === "sandbox") {
 		return { target_kind: "sandbox", target_name: target.name };
 	}
-	return { target_kind: "localhost" };
+	return target.background ? { target_kind: "localhost", background: true } : { target_kind: "localhost" };
 }
 
 export interface CuaClient {
@@ -128,15 +55,52 @@ export interface CuaClient {
 	screenshot(target: Target): Promise<ScreenshotResult>;
 	click(
 		target: Target,
-		input: { x: number; y: number; button?: "left" | "right" | "middle"; clicks?: number },
-	): Promise<void>;
-	type(target: Target, text: string): Promise<void>;
-	key(target: Target, keys: ReadonlyArray<string> | string): Promise<void>;
-	scroll(target: Target, input: { x: number; y: number; scrollX?: number; scrollY?: number }): Promise<void>;
+		input: {
+			x: number;
+			y: number;
+			button?: "left" | "right" | "middle";
+			clicks?: number;
+			modifiers?: ReadonlyArray<Modifier>;
+			screenshot: boolean;
+		},
+	): Promise<AfterAction>;
+	move(target: Target, input: { x: number; y: number; screenshot: boolean }): Promise<AfterAction>;
+	drag(target: Target, input: { from: Point; to: Point; screenshot: boolean }): Promise<AfterAction>;
+	type(target: Target, input: { text: string; screenshot: boolean }): Promise<AfterAction>;
+	key(target: Target, input: { keys: ReadonlyArray<string> | string; screenshot: boolean }): Promise<AfterAction>;
+	scroll(
+		target: Target,
+		input: { x: number; y: number; scrollX?: number; scrollY?: number; screenshot: boolean },
+	): Promise<AfterAction>;
 	shell(target: Target, command: string, options?: { timeoutMs?: number }): Promise<ShellResult>;
+	uiTree(
+		target: Target,
+		input: {
+			readonly app?: string | undefined;
+			/** Without app: read the one app with a window that this text (a task's prompt) names, else the frontmost. */
+			readonly namedIn?: string | undefined;
+			readonly query?: string | undefined;
+			readonly since?: number | undefined;
+			readonly maxNodes?: number | undefined;
+			readonly timeoutMs?: number | undefined;
+		},
+	): Promise<UiTree>;
+	/** Get the host's first accessibility read ready without reading a tree. */
+	warm(target: Target, timeoutMs: number): Promise<void>;
+	batch(
+		target: Target,
+		input: {
+			readonly steps: ReadonlyArray<BatchStep>;
+			readonly app?: string | undefined;
+			readonly screenshot?: boolean | undefined;
+			readonly onDialog?: OnDialog | undefined;
+		},
+	): Promise<BatchResult>;
 }
 
 export function createCuaClient(daemon: DaemonHandle): CuaClient {
+	const act = async (method: string, target: Target, params: Record<string, unknown>): Promise<AfterAction> =>
+		decodeAfterAction(await daemon.call(method, { ...encodeTarget(target), ...params }), method);
 	return {
 		async ping() {
 			const result = decodePingResult(await daemon.call("ping"));
@@ -167,31 +131,73 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 			return decodeScreenshotResult(await daemon.call("screenshot", encodeTarget(target)));
 		},
 		async click(target, input) {
-			await daemon.call("click", {
-				...encodeTarget(target),
+			return act("click", target, {
 				x: input.x,
 				y: input.y,
 				button: input.button ?? "left",
 				clicks: input.clicks ?? 1,
+				modifiers: input.modifiers ?? [],
+				screenshot: input.screenshot,
 			});
 		},
-		async type(target, text) {
-			await daemon.call("type", { ...encodeTarget(target), text });
+		async move(target, input) {
+			return act("move", target, { x: input.x, y: input.y, screenshot: input.screenshot });
 		},
-		async key(target, keys) {
-			await daemon.call("key", {
-				...encodeTarget(target),
-				keys: Array.isArray(keys) ? Array.from(keys) : keys,
+		async drag(target, input) {
+			return act("drag", target, {
+				from_x: input.from.x,
+				from_y: input.from.y,
+				to_x: input.to.x,
+				to_y: input.to.y,
+				screenshot: input.screenshot,
+			});
+		},
+		async type(target, input) {
+			return act("type", target, { text: input.text, screenshot: input.screenshot });
+		},
+		async key(target, input) {
+			return act("key", target, {
+				keys: Array.isArray(input.keys) ? Array.from(input.keys) : input.keys,
+				screenshot: input.screenshot,
 			});
 		},
 		async scroll(target, input) {
-			await daemon.call("scroll", {
-				...encodeTarget(target),
+			return act("scroll", target, {
 				x: input.x,
 				y: input.y,
 				scroll_x: input.scrollX ?? 0,
 				scroll_y: input.scrollY ?? 0,
+				screenshot: input.screenshot,
 			});
+		},
+		async uiTree(target, input) {
+			return decodeUiTree(
+				await daemon.call(
+					"ui_tree",
+					{
+						...encodeTarget(target),
+						app: input.app,
+						named_in: input.namedIn,
+						query: input.query,
+						since: input.since,
+						max_nodes: input.maxNodes,
+					},
+					input.timeoutMs,
+				),
+			);
+		},
+		async warm(target, timeoutMs) {
+			await daemon.call("warm", encodeTarget(target), timeoutMs);
+		},
+		async batch(target, input) {
+			const params = {
+				...encodeTarget(target),
+				steps: input.steps.map(encodeStep),
+				app: input.app,
+				screenshot: input.screenshot,
+				on_dialog: input.onDialog === undefined ? undefined : encodeOnDialog(input.onDialog),
+			};
+			return decodeBatchResult(await daemon.call("batch", params, batchTimeoutMs(input.steps)));
 		},
 		async shell(target, command, options) {
 			return decodeShellResult(

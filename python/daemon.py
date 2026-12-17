@@ -5,8 +5,9 @@ Speaks newline-delimited JSON-RPC on stdin/stdout. Each request is a JSON
 object with id (number), method (string), params (object). Each response is
 either {id, result} or {id, error: {code, message}}.
 
-Startup emits a single {type: "ready", version, cua_available, cua_version,
-cua_import_error, python_version} event.
+Startup emits a single {type: "ready", version, cuaAvailable, cuaVersion,
+cuaImportError, cuaIncompatible, pythonVersion} event. cuaIncompatible is true
+when cua imports but lacks the API below (newer cua dropped Localhost).
 
 This daemon depends on the cua Python package for sandbox/agent control
 when in use. When cua is missing the daemon still starts and reports the
@@ -16,19 +17,37 @@ import error in the ready event so the TypeScript side can warn cleanly.
 from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK
-import base64
 import importlib
-import inspect
-import io
 import json
 import os
-import struct
 import sys
 import threading
 import traceback
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+from types import ModuleType
 from typing import Any
 
-DAEMON_VERSION = "0.1.0"
+
+def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
+	"""Import the modules shipped next to this file, whether it runs as a script or is loaded by path.
+
+	They load as the pi_cua package, so they import one another relatively without this directory on sys.path.
+	"""
+	package = ModuleType("pi_cua")
+	package.__path__ = [os.path.dirname(os.path.abspath(__file__))]
+	sys.modules.setdefault("pi_cua", package)
+	return tuple(importlib.import_module(f"pi_cua.{name}") for name in names)
+
+
+action_batch, ax_api, ax_session, batch_steps, host_input, host_pointer = _import_siblings(
+	"action_batch", "ax_api", "ax_session", "batch_steps", "host_input", "host_pointer"
+)
+input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
+	"input_actions", "screen_capture", "screen_settle", "screen_sources"
+)
+
+DAEMON_VERSION = "0.2.0"
 
 
 def _emit(event: dict[str, Any]) -> None:
@@ -41,43 +60,56 @@ def _log(level: str, message: str) -> None:
 	_emit({"type": "log", "level": level, "message": message})
 
 
-def _png_dimensions(png_bytes: bytes) -> tuple[int, int]:
-	if len(png_bytes) < 24 or not png_bytes.startswith(b"\x89PNG\r\n\x1a\n") or png_bytes[12:16] != b"IHDR":
-		raise ValueError("Screenshot bytes are not a PNG image.")
-	width, height = struct.unpack(">II", png_bytes[16:24])
-	return int(width), int(height)
+def _target_key(kind: str | None, name: str | None) -> str:
+	return f"{kind}:{name or ''}"
 
 
-def _split_key_chord(chord: str) -> list[str]:
-	parts = [part.strip() for part in chord.split("+") if part.strip()]
-	if not parts:
-		raise ValueError("Key chord must contain at least one key.")
-	return parts
+REQUIRED_CUA_API = ("Sandbox", "Image", "Localhost")
+INSTALL_COMMAND = f"{sys.executable} -m pip install -r {os.path.join(os.path.dirname(os.path.abspath(__file__)), 'requirements.txt')}"
 
 
-async def _maybe_await(value: Any) -> Any:
-	if inspect.isawaitable(value):
-		return await value
-	return value
-
-
-def _load_cua() -> tuple[Any, Any, Any, Any, bool, str | None, str | None]:
+def _load_cua() -> tuple[Any, Any, Any, Any, bool, str | None, str | None, bool]:
+	"""Import cua; returns (module, Sandbox, Image, Localhost, available, version, import_error, incompatible)."""
 	try:
 		cua_module = importlib.import_module("cua")
-		return (
-			cua_module,
-			getattr(cua_module, "Sandbox"),
-			getattr(cua_module, "Image"),
-			getattr(cua_module, "Localhost"),
-			True,
-			getattr(cua_module, "__version__", None),
-			None,
-		)
 	except Exception as error:  # noqa: BLE001
-		return None, None, None, None, False, None, f"{type(error).__name__}: {error}"
+		return None, None, None, None, False, None, f"{type(error).__name__}: {error}", False
+	version = getattr(cua_module, "__version__", None)
+	missing = [name for name in REQUIRED_CUA_API if not hasattr(cua_module, name)]
+	if missing:
+		installed = f"cua {version}" if version else "the installed cua"
+		return (
+			None,
+			None,
+			None,
+			None,
+			False,
+			version,
+			f"{installed} is incompatible: it has no {', '.join(missing)}. Install the pinned stack: {INSTALL_COMMAND}",
+			True,
+		)
+	return (
+		cua_module,
+		getattr(cua_module, "Sandbox"),
+		getattr(cua_module, "Image"),
+		getattr(cua_module, "Localhost"),
+		True,
+		version,
+		None,
+		False,
+	)
 
 
-cua, Sandbox, Image, Localhost, _CUA_AVAILABLE, _CUA_VERSION, _CUA_IMPORT_ERROR = _load_cua()
+(
+	cua,
+	Sandbox,
+	Image,
+	Localhost,
+	_CUA_AVAILABLE,
+	_CUA_VERSION,
+	_CUA_IMPORT_ERROR,
+	_CUA_INCOMPATIBLE,
+) = _load_cua()
 
 
 class CuaUnavailableError(RuntimeError):
@@ -87,7 +119,7 @@ class CuaUnavailableError(RuntimeError):
 def _require_cua() -> None:
 	if not _CUA_AVAILABLE:
 		raise CuaUnavailableError(
-			f"cua Python package is not installed: {_CUA_IMPORT_ERROR}. Install with 'pip install cua'."
+			f"cua Python package is not usable: {_CUA_IMPORT_ERROR}. Install the pinned stack: {INSTALL_COMMAND}"
 		)
 
 
@@ -156,6 +188,10 @@ class Daemon:
 		self._sandboxes: dict[str, Any] = {}
 		self._localhost: Any | None = None
 		self._sandbox_meta: dict[str, dict[str, Any]] = {}
+		self._screens = screen_capture.ScreenCapture(_log, screen_sources.discover_local_sources)
+		self._ax = ax_session.AxSession(ax_api.load)
+		self._clock = screen_settle.MONOTONIC
+		self._where = host_pointer.location
 		self._lock: asyncio.Lock | None = None
 		self._stop: asyncio.Event | None = None
 
@@ -230,6 +266,7 @@ class Daemon:
 			raise ValueError("stop_sandbox requires name (string).")
 		sandbox = self._sandboxes.pop(name, None)
 		self._sandbox_meta.pop(name, None)
+		self._screens.forget(_target_key("sandbox", name))
 		if sandbox is None:
 			raise ValueError(f"Sandbox '{name}' is not active.")
 		try:
@@ -259,101 +296,163 @@ class Daemon:
 
 	async def handle_screenshot(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		raw = await target.screenshot()
-		if isinstance(raw, bytes):
-			png_bytes = raw
-		elif isinstance(raw, str):
-			png_bytes = base64.b64decode(raw)
-		elif hasattr(raw, "save"):
-			buffer = io.BytesIO()
-			raw.save(buffer, format="PNG")
-			png_bytes = buffer.getvalue()
-		elif isinstance(raw, dict) and "data" in raw:
-			data = raw["data"]
-			png_bytes = base64.b64decode(data) if isinstance(data, str) else bytes(data)
-		else:
-			raise TypeError(f"Unsupported screenshot return type: {type(raw).__name__}")
-		width = getattr(raw, "width", 0) if not isinstance(raw, (bytes, str, dict)) else 0
-		height = getattr(raw, "height", 0) if not isinstance(raw, (bytes, str, dict)) else 0
-		if not width or not height:
-			width, height = _png_dimensions(png_bytes)
-		return {
-			"png_b64": base64.b64encode(png_bytes).decode("ascii"),
-			"width": int(width or 0),
-			"height": int(height or 0),
-		}
+		kind = params.get("target_kind")
+		frame = await self._screens.capture(
+			_target_key(kind, params.get("target_name")), target, localhost=kind == "localhost"
+		)
+		return frame.to_result()
+
+	async def _act(self, params: dict[str, Any], target: Any, action: Callable[[], Awaitable[None]]) -> dict[str, Any]:
+		"""Run an input action; with screenshot set, also answer with the screen once the result has settled."""
+		if not params.get("screenshot"):
+			await action()
+			return {"ok": True}
+		kind = params.get("target_kind")
+		key = _target_key(kind, params.get("target_name"))
+		look = self._looker(key, target, kind)
+		before = await look()
+		await action()
+		try:
+			settled = await screen_settle.settle(look, before, self._clock)
+		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the action already ran, so it must not be reported as failed
+			message = f"{type(error).__name__}: {error}"
+			_log("warning", f"Screenshot after the action failed: {message}")
+			return {"ok": True, "screenshot_error": message}
+		return {"ok": True, "screenshot": self._shown(key, settled)}
 
 	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		x = int(params["x"])
-		y = int(params["y"])
-		button = params.get("button", "left")
-		clicks = int(params.get("clicks", 1))
-		mouse = getattr(target, "mouse", None)
-		if mouse is None:
-			raise RuntimeError("Target has no .mouse interface")
-		if button == "left" and clicks == 2 and hasattr(mouse, "double_click"):
-			await _maybe_await(mouse.double_click(x, y))
-			return {"ok": True}
-		for _ in range(clicks):
-			if button == "right":
-				if hasattr(mouse, "right_click"):
-					await _maybe_await(mouse.right_click(x, y))
-				else:
-					await _maybe_await(mouse.click(x, y, button="right"))
-			elif button == "middle":
-				if hasattr(mouse, "middle_click"):
-					await _maybe_await(mouse.middle_click(x, y))
-				else:
-					await _maybe_await(mouse.click(x, y, button="middle"))
-			else:
-				if hasattr(mouse, "click"):
-					await _maybe_await(mouse.click(x, y))
-				else:
-					await _maybe_await(mouse.left_click(x, y))
-		return {"ok": True}
+		return await self._input("click", params)
+
+	async def handle_move(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("move", params)
+
+	async def handle_drag(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("drag", params)
 
 	async def handle_type(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		text = str(params["text"])
-		keyboard = getattr(target, "keyboard", None)
-		if keyboard is None:
-			raise RuntimeError("Target has no .keyboard interface")
-		await keyboard.type(text)
-		return {"ok": True}
+		return await self._input("type", params)
 
 	async def handle_key(self, params: dict[str, Any]) -> dict[str, Any]:
-		target = await self._resolve_target(params)
-		keys = params["keys"]
-		keyboard = getattr(target, "keyboard", None)
-		if keyboard is None:
-			raise RuntimeError("Target has no .keyboard interface")
-		chords = keys if isinstance(keys, list) else [keys]
-		for chord in chords:
-			parts = _split_key_chord(str(chord))
-			if hasattr(keyboard, "keypress"):
-				await _maybe_await(keyboard.keypress(parts))
-			elif hasattr(keyboard, "hotkey"):
-				await _maybe_await(keyboard.hotkey(parts))
-			elif hasattr(keyboard, "press"):
-				if len(parts) != 1:
-					raise RuntimeError("Target keyboard cannot press multi-key chords.")
-				await _maybe_await(keyboard.press(parts[0]))
-			else:
-				raise RuntimeError("Target has no supported keyboard press method")
-		return {"ok": True}
+		return await self._input("key", params)
 
 	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
+		return await self._input("scroll", params)
+
+	async def handle_ui_tree(self, params: dict[str, Any]) -> dict[str, Any]:
+		if params.get("target_kind") != "localhost":
+			raise ax_api.AxUnavailableError(
+				"cua_ui_tree reads the macOS host's accessibility tree in localhost mode; this target has none."
+				+ " Use cua_screenshot and pixel actions."
+			)
 		target = await self._resolve_target(params)
-		x = int(params["x"])
-		y = int(params["y"])
-		scroll_x = int(params.get("scroll_x", params.get("dx", 0)))
-		scroll_y = int(params.get("scroll_y", params.get("dy", 0)))
-		mouse = getattr(target, "mouse", None)
-		if mouse is None or not hasattr(mouse, "scroll"):
-			raise RuntimeError("Target has no .mouse.scroll method")
-		await mouse.scroll(x, y, scroll_x, scroll_y)
+		request = ax_session.TreeRequest.parse(params)
+		if request.app is None and request.named_in is not None:
+			request = replace(request, app=await asyncio.to_thread(self._ax.named_app, request.named_in))
+		front = await self._desk(params).front_app(request.app)
+		geometry = await self._ax_geometry(target)
+		snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
+		if front is not None and snapshot.sparse:
+			# An app that just came to the front may still be filling in its window, as a web view does once active.
+			await self._clock.sleep(ax_session.SPARSE_SETTLE_S)
+			snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
+		tree = self._ax.tree(request, snapshot)
+		return tree if front is None else {**tree, "front": front}
+
+	async def handle_warm(self, params: dict[str, Any]) -> dict[str, Any]:
+		"""Get the host's first accessibility read ready without reading a tree: its connection, the accessibility API
+		and the screenshot elements are placed in, which that read would otherwise wait for. A sandbox needs nothing."""
+		if params.get("target_kind") == "localhost":
+			target = await self._resolve_target(params)
+			await asyncio.to_thread(lambda: self._ax.api)
+			await self._ax_geometry(target)
 		return {"ok": True}
+
+	async def handle_batch(self, params: dict[str, Any]) -> dict[str, Any]:
+		target = await self._resolve_target(params)
+		kind = params.get("target_kind")
+		key = _target_key(kind, params.get("target_name"))
+		device, desk = self._device(kind, target), self._desk(params)
+		plan = batch_steps.parse(
+			params, self._input_parser(key, device), on_host=desk is not None, tree_seen=self._ax.revision is not None
+		)
+		app = ax_session.text_param(params.get("app")) or self._ax.app
+		host = action_batch.Host(
+			look=self._looker(key, target, kind),
+			session=self._ax,
+			app=app,
+			geometry=lambda: self._ax_geometry(target),
+			clock=self._clock,
+			device=device,
+			desk=desk,
+		)
+		outcome = await action_batch.run(plan, host)
+		result: dict[str, Any] = {"steps": outcome.log, **outcome.errors}
+		if outcome.tree is not None:
+			result["tree"] = outcome.tree
+		if outcome.screen is not None:
+			result["screenshot"] = self._shown(key, outcome.screen)
+		if outcome.dialog is not None:
+			result.update(dialog=outcome.dialog.describe(), dialog_answers=list(outcome.dialog.answers()))
+		return result
+
+	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
+		target = await self._resolve_target(params)
+		key = _target_key(params.get("target_kind"), params.get("target_name"))
+		desk = self._desk(params)
+		step = self._input_parser(key, self._device(params.get("target_kind"), target))(kind, params)
+		front = None if desk is None or step.point is None else await desk.front_at(step.kind, step.point)
+		result = await self._act(params, target, step.run)
+		return result if front is None else {**result, "front": front}
+
+	def _desk(self, params: Mapping[str, Any]) -> Any:
+		"""How input reaches the macOS host in localhost mode: which app it brings to the front; None for a sandbox."""
+		if params.get("target_kind") != "localhost":
+			return None
+		return host_input.HostInput(self._ax, self._clock, background=params.get("background") is True)
+
+	def _device(self, kind: Any, target: Any) -> Any:
+		"""A target's input; on the host, presses wait until the pointer reads where they go."""
+		return input_actions.Device(target, self._where if kind == "localhost" else None)
+
+	def _input_parser(self, key: str, device: Any) -> Callable[[str, Mapping[str, Any]], Any]:
+		"""Parse input requests for a target into batch input steps, mapping their pixels through its latest screenshot."""
+
+		def parse(kind: str, request: Mapping[str, Any]) -> Any:
+			action = input_actions.request(kind, request, lambda x, y: self._screens.to_target(key, x, y))
+			return batch_steps.Input(action.kind, action.point, lambda: action.run(device))
+
+		return parse
+
+	def _looker(self, key: str, target: Any, kind: Any) -> Callable[[], Awaitable[Any]]:
+		"""Look at a target's screen, with the cells settling compares, without changing how later clicks map."""
+
+		async def look() -> Any:
+			frame = await self._screens.peek(key, target, localhost=kind == "localhost")
+			return screen_settle.Look(frame, screen_settle.cells_of(frame.data))
+
+		return look
+
+	def _shown(self, key: str, screen: Any) -> dict[str, Any]:
+		"""The screenshot result of a look shown to the model, settled or not; later clicks map through it."""
+		settled = isinstance(screen, screen_settle.Settled)
+		look = screen.look if settled else screen
+		self._screens.remember(key, look.frame)
+		result = dict(look.frame.to_result())
+		if settled:
+			result.update(settle=screen.outcome, settle_ms=round(screen.elapsed_ms))
+		return result
+
+	async def _ax_geometry(self, target: Any) -> Any:
+		"""How element frames map to screenshot pixels: through the latest screenshot, else one taken now."""
+		key = _target_key("localhost", None)
+		geometry = self._screens.latest(key)
+		if geometry is not None:
+			return geometry
+		try:
+			return (await self._screens.capture(key, target, localhost=True)).geometry
+		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - element ids still work without coordinates
+			_log("warning", f"No screenshot to place accessibility elements in: {type(error).__name__}: {error}")
+			return None
 
 	async def handle_shell(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
@@ -406,6 +505,7 @@ class Daemon:
 				"cuaAvailable": _CUA_AVAILABLE,
 				"cuaVersion": _CUA_VERSION,
 				"cuaImportError": _CUA_IMPORT_ERROR,
+				"cuaIncompatible": _CUA_INCOMPATIBLE,
 				"pythonVersion": "%d.%d.%d" % sys.version_info[:3],
 			}
 		)
@@ -488,6 +588,8 @@ class Daemon:
 			_emit({"id": request_id, "result": result})
 		except CuaUnavailableError as error:
 			_emit({"id": request_id, "error": {"code": -32001, "message": str(error)}})
+		except ax_api.AxUnavailableError as error:
+			_emit({"id": request_id, "error": {"code": -32004, "message": str(error)}})
 		except ValueError as error:
 			_emit({"id": request_id, "error": {"code": -32602, "message": str(error)}})
 		except Exception as error:  # noqa: BLE001

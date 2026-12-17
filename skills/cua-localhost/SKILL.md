@@ -21,15 +21,37 @@ and shell command happens on the real OS.
 {
   "mode": "localhost",
   "localhost": {
-    "confirmDestructive": true
+    "confirmDestructive": true,
+    "background": false,  // true while you keep using the Mac yourself
+    "observeOnStart": true // each run starts with the tree of the app the prompt names
   }
 }
 ```
 
 ## Tools that work in this mode
 
-`cua_screenshot`, `cua_click`, `cua_type`, `cua_key`, `cua_scroll` - all
-without a `sandbox` argument. For host shell execution use Pi's built-in
+`cua_screenshot`, `cua_click`, `cua_move`, `cua_drag`, `cua_type`,
+`cua_key`, `cua_scroll`, `cua_batch`, and on macOS `cua_ui_tree` and
+`cua_ax_act` - all without a `sandbox` argument. The accessibility tools read
+and act on any app's window through macOS accessibility, also windows that
+are not in front, without moving the pointer; they need the Accessibility
+permission below and pyobjc's ApplicationServices, which cua's macOS input
+stack (pynput) already installs.
+
+A click, hover or drag first brings the app whose window is under the
+pointer to the front, and an accessibility action or a list reorder the
+app of the latest tree, once per call and only when another app is there;
+the result says `Brought <app> to the front first.` That is what your own
+first click on a background window does, and an app that is not in front
+shows no tooltips.
+A click, drag or scroll also waits until the pointer has reached its point
+before the button goes down. Set `"background": true` while you keep using
+the Mac yourself: then nothing is brought to the front, and accessibility
+actions work on background windows without taking the focus (prefer them
+then; a pixel click on a background window still brings it forward). The actions of
+one message run in order and stop at the first failure, so a click that
+missed cannot send the text typed after it to another window on your
+desktop. For host shell execution use Pi's built-in
 `bash` tool. ComputerAgent-style autonomous delegation is no longer
 shipped here - the main pi agent loop drives the cua surface directly,
 and bash-level `cua do task ...` invocations are documented in the
@@ -37,6 +59,15 @@ global `cua-skill` for callers that explicitly want sub-agent
 delegation.
 
 `cua_sandbox_start`, `cua_sandbox_stop`, `cua_sandbox_list` are disabled.
+
+## Screenshots
+
+`cua_screenshot` captures the main display (the one with the menu bar on
+macOS) and returns a JPEG sized for the model. Windows on other displays
+are not visible to the agent; move them to the main display first.
+Capture is fastest with `pyobjc-framework-ScreenCaptureKit` (macOS 14+),
+then `mss`; both come with `python/requirements.txt`. Without either,
+cua's own, slower screenshot is used.
 
 ## Required permissions
 
@@ -49,7 +80,7 @@ delegation.
 
 ### Linux
 - X11 desktop (Wayland is NOT supported by Cua's localhost mode)
-- `cua-auto` controls input through pynput and captures screenshots through its Python screen backend
+- `cua-auto` controls input through pynput; screenshots come from `mss` when it is installed, else from cua-auto's own screen backend
 
 ### Windows
 - Localhost mode is best-effort on Windows; prefer local QEMU VM instead.

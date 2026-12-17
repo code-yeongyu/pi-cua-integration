@@ -3,7 +3,8 @@ import { type Static, Type } from "typebox";
 import type { CuaClient } from "../cua/client.js";
 import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
-import { textResult } from "./result.js";
+import type { ActionGuard } from "./action-guard.js";
+import { actionResult, ScreenshotAfterParam, wantsScreenshot } from "./screenshot-after.js";
 
 export const KeyParams = Type.Object(
 	{
@@ -21,6 +22,7 @@ export const KeyParams = Type.Object(
 				description: "Either a single key/chord string or an array of chord strings to press in order.",
 			},
 		),
+		screenshot: ScreenshotAfterParam,
 		sandbox: Type.Optional(Type.String()),
 	},
 	{ additionalProperties: false },
@@ -28,17 +30,24 @@ export const KeyParams = Type.Object(
 
 export type KeyInput = Static<typeof KeyParams>;
 
-export function createKeyTool(manager: SandboxManager, client: CuaClient): ToolDefinition {
+export function createKeyTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
 	return defineTool({
 		name: "cua_key",
 		label: "Cua: key press",
-		description: "Press one or more key chords on the current Cua target.",
+		description:
+			"Press one or more key chords on the current Cua target. Returns a screenshot once the screen settles unless screenshot is false.",
 		parameters: KeyParams,
+		executionMode: "sequential",
 		async execute(_toolCallId, params) {
-			const target = manager.resolveTarget(params.sandbox);
-			await client.key(target, params.keys);
-			const summary = Array.isArray(params.keys) ? params.keys.join(", ") : params.keys;
-			return textResult(`Pressed: ${summary}.`);
+			return guard.run("cua_key", async () => {
+				const target = manager.resolveTarget(params.sandbox);
+				const after = await client.key(target, {
+					keys: params.keys,
+					screenshot: wantsScreenshot(params.screenshot),
+				});
+				const summary = Array.isArray(params.keys) ? params.keys.join(", ") : params.keys;
+				return actionResult(`Pressed: ${summary}.`, after);
+			});
 		},
 	});
 }

@@ -17,7 +17,7 @@
 |----------------------------------------------------------|------------|
 | Container/VM escape (kernel exploits in Docker/QEMU)     | Keep Docker / QEMU up to date. Use a hardened host. |
 | Prompt injection in screenshot content                   | Anthropic / OpenAI computer-use classifiers; review actions. |
-| Malicious Python packages in `pip install cua`           | Pin Cua version, audit dependencies. |
+| Malicious Python packages in the cua stack               | The stack is pinned in `python/requirements.txt`; audit dependencies. |
 | Compromised LiteLLM provider keys                        | Rotate keys; scope to least privilege. |
 | Host-side automation while running `localhost`           | Run only when explicitly opted in. |
 
@@ -30,11 +30,11 @@ Lowest risk. Actions happen inside a Docker container or VM. The container's net
 Actions run in cua.ai's infrastructure. Data passing through the cloud sandbox is subject to Cua's privacy policy. **Do not paste production secrets into a cloud sandbox.**
 
 ### `localhost`
-Highest risk. The agent can read clipboard, take screenshots of any window, type into any focused app, and run shell commands as your user. Use only for trusted automations.
+Highest risk. The agent can read clipboard, take screenshots of any window, type into any focused app, and run shell commands as your user. On macOS it can also read the controls and text of any app's window through accessibility (`cua_ui_tree`) and press or set them (`cua_ax_act`, `cua_batch`), including windows that are not in front. Before input, and before reading a named app's tree, it brings that app to the front, unless `localhost.background` is set. Use only for trusted automations.
 
 ## Recommended hygiene
 
-1. **Pin Cua**: `pip install cua==<version>`; do not use `latest` in production.
+1. **Pin Cua**: install only from `python/requirements.txt` (`pip install -r`), which pins `cua` and `cua-sandbox`; do not use `latest` in production.
 2. **Scope LLM keys**: Use separate provider keys for the pi agent driving cua, and rotate often.
 3. **Block destructive shell** by default (`confirmDestructive: true`).
 4. **Set `ephemeral: true`** so sandboxes are destroyed at session shutdown.

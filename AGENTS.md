@@ -36,5 +36,6 @@ Bun 1.4.4 is the dev and CI toolchain; keep `package-lock.json` in sync too (npm
 - `src/sandbox/` — Mode selection (local / localhost / cloud), sandbox state
 - `src/tools/` — Tool definitions consumed by `pi.registerTool`
 - `src/commands/` — Slash commands consumed by `pi.registerCommand`
+- `src/prompt/` — What a run starts with (`before_agent_start`): the cua system prompt section and the screen's tree
 - `src/skills/` — Skill metadata, paths returned from `resources_discover`
 - `src/index.ts` — Extension factory `export default function (pi: ExtensionAPI): void`

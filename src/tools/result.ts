@@ -11,13 +11,13 @@ export function textResult<TDetails = undefined>(
 }
 
 export function multiContentResult<TDetails = undefined>(
-	pngBase64: string,
+	image: { readonly data: string; readonly mimeType: string },
 	text: string,
 	details?: TDetails,
 ): AgentToolResult<TDetails | undefined> {
 	return {
 		content: [
-			{ type: "image", data: pngBase64, mimeType: "image/png" },
+			{ type: "image", data: image.data, mimeType: image.mimeType },
 			{ type: "text", text },
 		],
 		details,

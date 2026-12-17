@@ -1,0 +1,113 @@
+import type { CuaClient, Target } from "../cua/client.js";
+import { isDaemonFailure } from "../cua/errors.js";
+import type { BeforeAgentStartEvent, BeforeAgentStartEventResult } from "../pi/index.js";
+import type { SandboxManager } from "../sandbox/manager.js";
+import { DIALOG_ADVICE } from "../tools/batch.js";
+import { treeText } from "../tools/ui-tree.js";
+
+/** The custom message type of the accessibility tree a run starts with. */
+export const START_TREE_TYPE = "cua-ui-tree";
+/** How long a run's start waits for its tree before it goes on without one. */
+export const START_TREE_TIMEOUT_MS = 400;
+/** How long session start waits for the daemon to get the first tree read ready. */
+export const WARM_TIMEOUT_MS = 3_000;
+// Each text in a line is clipped, so 150 elements in 12,000 characters stay near 3k tokens at most.
+const START_TREE_NODES = 150;
+const START_TREE_CHARS = 12_000;
+
+/** The tag around the cua section of the system prompt. */
+export const CUA_SECTION_TAG = "cua_tools";
+/** The cua section's line about the tree a run starts with; only a run that reads one gets it. */
+export const START_TREE_LINE =
+	"When the screen's accessibility tree could be read as the task starts, it follows the task: act on its ids, and call cua_ui_tree only when it is missing or stale.";
+const BATCH_LINE = "Do each screen's work in one cua_batch script, and write no text between tool calls.";
+const DONE_LINE =
+	"Finish in the last cua_batch: check the outcome with expect steps, then end the script with `done <final reply>`. When these instructions ask you to finish by replying DONE (or another word or status), do that inside the last cua_batch as `done DONE`: the done line IS your final reply, so never send a separate final message after a batch that passed. When a step fails or a dialog stays open, the task goes on.";
+
+export type AgentStartHandler = (
+	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,
+) => Promise<BeforeAgentStartEventResult | undefined>;
+
+export interface AgentStartOptions {
+	readonly manager: SandboxManager;
+	readonly client: CuaClient;
+	readonly platform: NodeJS.Platform;
+	readonly activeTools: () => ReadonlyArray<string>;
+}
+
+/** The host whose tree each run starts with: in localhost mode on macOS with localhost.observeOnStart; else none. */
+export function startTreeTarget(manager: SandboxManager, platform: NodeJS.Platform): Target | undefined {
+	const observes = manager.mode === "localhost" && platform === "darwin" && manager.config.localhost.observeOnStart;
+	return observes ? manager.resolveTarget() : undefined;
+}
+
+/** Get the daemon's first tree read ready, so a run's start tree fits in its wait; when that fails, the read pays. */
+export async function warmStartTree(client: CuaClient, target: Target): Promise<void> {
+	try {
+		await client.warm(target, WARM_TIMEOUT_MS);
+	} catch (error) {
+		if (!isDaemonFailure(error)) throw error;
+	}
+}
+
+/**
+ * While cua_batch is active, the cua section goes after the system prompt (a custom one drops the tools' prompt
+ * guidelines), and the screen's tree follows the prompt when it is read in time.
+ */
+export function createAgentStartHandler(options: AgentStartOptions): AgentStartHandler {
+	const target = startTreeTarget(options.manager, options.platform);
+	const host = options.manager.mode === "localhost" && options.platform === "darwin";
+	const section = [
+		`<${CUA_SECTION_TAG}>`,
+		"Screen tasks with the cua tools:",
+		...[
+			...(target === undefined ? [] : [START_TREE_LINE]),
+			BATCH_LINE,
+			DONE_LINE,
+			...(host ? [DIALOG_ADVICE] : []),
+		].map((line) => `- ${line}`),
+		`</${CUA_SECTION_TAG}>`,
+	].join("\n");
+	return async (event) => {
+		if (!options.activeTools().includes("cua_batch")) return undefined;
+		const tree = target === undefined ? undefined : await startTree(options.client, target, event.prompt);
+		const prompt = event.systemPrompt.includes(`<${CUA_SECTION_TAG}>`)
+			? {}
+			: { systemPrompt: `${event.systemPrompt}\n\n${section}` };
+		const message =
+			tree === undefined
+				? {}
+				: {
+						message: {
+							customType: START_TREE_TYPE,
+							content: `The screen as this task starts (cua_ui_tree; its ids and revision hold):\n${tree}`,
+							display: false,
+						},
+					};
+		return { ...prompt, ...message };
+	};
+}
+
+/**
+ * Read through cua_ui_tree's own path and front-app rules, so its ids and revision carry on. A daemon failure leaves
+ * the read to the model's cua_ui_tree, which reports it.
+ */
+async function startTree(client: CuaClient, target: Target, prompt: string): Promise<string | undefined> {
+	try {
+		const tree = await client.uiTree(target, {
+			namedIn: prompt,
+			maxNodes: START_TREE_NODES,
+			timeoutMs: START_TREE_TIMEOUT_MS,
+		});
+		return clip(treeText(tree));
+	} catch (error) {
+		if (isDaemonFailure(error)) return undefined;
+		throw error;
+	}
+}
+
+function clip(text: string): string {
+	if (text.length <= START_TREE_CHARS) return text;
+	const cut = text.lastIndexOf("\n", START_TREE_CHARS);
+	return `${text.slice(0, cut)}\n(The list is cut here; cua_ui_tree lists the rest.)`;
+}

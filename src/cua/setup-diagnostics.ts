@@ -1,4 +1,5 @@
 import { CuaDaemonExitError, hasErrorCode } from "./errors.js";
+import { PYTHON_REQUIREMENTS_FILE } from "./paths.js";
 
 /** cmd.exe's "not recognized as a command" exit code, which the Microsoft Store python alias also returns. */
 const WINDOWS_COMMAND_NOT_FOUND = 9009;
@@ -35,10 +36,24 @@ export function isSupportedPython(version: string): boolean | undefined {
 	return major === 3 && minor >= 12 && minor < 14;
 }
 
+function shellQuote(value: string): string {
+	return /\s/.test(value) ? `"${value}"` : value;
+}
+
+/** The one install command: this package's pinned cua stack, installed into exactly this interpreter. */
+export function installCommand(interpreter: PythonInterpreter): string {
+	return `${shellQuote(interpreter.executable)} -m pip install -r ${shellQuote(PYTHON_REQUIREMENTS_FILE)}`;
+}
+
 /** Why cua could not be imported: an interpreter cua does not support, or cua missing from this one. */
 export function describeMissingCua(interpreter: PythonInterpreter, pythonVersion: string | null | undefined): string {
 	if (typeof pythonVersion === "string" && isSupportedPython(pythonVersion) === false) {
 		return `Python ${pythonVersion} at '${interpreter.executable}' is not supported by cua (it needs Python ${SUPPORTED_RANGE}); ${SET_EXECUTABLE}.`;
 	}
-	return `The cua package is not installed for '${interpreter.executable}'. Install it into that interpreter: ${interpreter.executable} -m pip install --upgrade cua`;
+	return `The cua package is not installed for '${interpreter.executable}'. Install the pinned stack into that interpreter: ${installCommand(interpreter)}`;
+}
+
+/** cua imports but lacks the API the daemon needs (newer cua dropped Localhost); the pinned stack replaces it. */
+export function describeIncompatibleCua(interpreter: PythonInterpreter, cuaVersion: string | null): string {
+	return `The cua installed for '${interpreter.executable}'${cuaVersion === null ? "" : ` (${cuaVersion})`} is incompatible with this extension. Install the pinned stack into that interpreter: ${installCommand(interpreter)}`;
 }

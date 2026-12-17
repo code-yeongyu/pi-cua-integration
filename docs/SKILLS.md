@@ -18,7 +18,7 @@ Pi's skill loader picks them up automatically. No manual install is required.
 | `cua-local-sandbox`   | `skills/cua-local-sandbox/SKILL.md` | Local Docker / QEMU / Lume / Tart details      |
 | `cua-localhost`       | `skills/cua-localhost/SKILL.md`     | Host-control safety + per-OS permissions       |
 | `cua-cloud-sandbox`   | `skills/cua-cloud-sandbox/SKILL.md` | Cloud (cua.ai) sandbox setup                   |
-| `cua-control`         | `skills/cua-control/SKILL.md`       | Mouse / keyboard / scroll primitives reference |
+| `cua-control`         | `skills/cua-control/SKILL.md`       | Accessibility tree, batches, input primitives  |
 
 Each skill follows Anthropic Skills frontmatter (`name`, `description`) so the model can identify when to load it.
 

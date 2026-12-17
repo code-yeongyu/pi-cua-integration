@@ -38,6 +38,22 @@ describe("normalizeConfig", () => {
 		expect(resolved.local.image.kind).toBe("vm");
 	});
 
+	it.each([
+		{ config: { mode: "localhost" as const }, observeOnStart: true },
+		{ config: { mode: "local" as const }, observeOnStart: false },
+		{ config: { mode: "cloud" as const }, observeOnStart: false },
+		{ config: { mode: "localhost" as const, localhost: { observeOnStart: false } }, observeOnStart: false },
+		{ config: { mode: "local" as const, localhost: { observeOnStart: true } }, observeOnStart: true },
+	])(
+		"#given $config #when normalized #then localhost.observeOnStart is $observeOnStart",
+		({ config, observeOnStart }) => {
+			// given / when
+			const resolved = normalizeConfig(config);
+			// then
+			expect(resolved.localhost.observeOnStart).toBe(observeOnStart);
+		},
+	);
+
 	it("#given ephemeral=false #when normalized #then preserves it", () => {
 		// given
 		const input = { local: { ephemeral: false } };

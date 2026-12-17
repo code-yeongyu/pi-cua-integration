@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { CuaDaemonExitError } from "../../../src/cua/errors.js";
-import { describeMissingCua, describeStartFailure, isSupportedPython } from "../../../src/cua/setup-diagnostics.js";
+import { PYTHON_REQUIREMENTS_FILE } from "../../../src/cua/paths.js";
+import {
+	describeIncompatibleCua,
+	describeMissingCua,
+	describeStartFailure,
+	isSupportedPython,
+} from "../../../src/cua/setup-diagnostics.js";
 
 const windows = { executable: "python3", platform: "win32" } as const;
 const linux = { executable: "/usr/bin/python3.11", platform: "linux" } as const;
@@ -54,11 +60,26 @@ describe("describeMissingCua", () => {
 
 	it("#given a supported interpreter #when cua is missing #then it gives the install command for that interpreter", () => {
 		const hint = describeMissingCua(linux, "3.12.4");
-		expect(hint).toContain("/usr/bin/python3.11 -m pip install --upgrade cua");
+		expect(hint).toContain(`/usr/bin/python3.11 -m pip install -r ${PYTHON_REQUIREMENTS_FILE}`);
 		expect(hint).not.toContain("not supported");
 	});
 
 	it("#given a daemon that reports no version #when cua is missing #then it falls back to the install command", () => {
-		expect(describeMissingCua(linux, null)).toContain("-m pip install --upgrade cua");
+		expect(describeMissingCua(linux, null)).toContain(`-m pip install -r ${PYTHON_REQUIREMENTS_FILE}`);
+	});
+});
+
+describe("describeIncompatibleCua", () => {
+	it("#given a cua without the API the daemon needs #when described #then it names the version and the pinned-stack command", () => {
+		const hint = describeIncompatibleCua(linux, "0.31.22");
+		expect(hint).toContain("(0.31.22) is incompatible");
+		expect(hint).toContain(`/usr/bin/python3.11 -m pip install -r ${PYTHON_REQUIREMENTS_FILE}`);
+	});
+
+	it("#given an interpreter path with a space #when described #then the command quotes it", () => {
+		const spaced = { executable: "C:/Program Files/Python313/python.exe", platform: "win32" } as const;
+		expect(describeIncompatibleCua(spaced, null)).toContain(
+			'"C:/Program Files/Python313/python.exe" -m pip install -r',
+		);
 	});
 });
