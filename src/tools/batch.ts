@@ -28,6 +28,20 @@ export const BatchParams = Type.Object(
 					"Return a screenshot once the screen settles after the last step. Default: true when no step uses the accessibility tree; otherwise the result lists what changed in the tree instead.",
 			}),
 		),
+		onDialog: Type.Optional(
+			Type.Object(
+				{
+					press: Type.Union([Type.String(), Type.Array(Type.String(), { minItems: 1, maxItems: 8 })], {
+						description: "The button to press, or several names: the first one the dialog offers is pressed.",
+					}),
+				},
+				{
+					additionalProperties: false,
+					description:
+						'macOS host: answer each sheet or alert that comes up during the batch with this button and go on, e.g. { press: "Don\'t Allow" } or { press: "Save" }. Without it, a dialog the next step does not name stops the batch and is listed with ids.',
+				},
+			),
+		),
 		sandbox: Type.Optional(Type.String()),
 	},
 	{ additionalProperties: false },
@@ -40,7 +54,7 @@ export function createBatchTool(manager: SandboxManager, client: CuaClient, guar
 		name: "cua_batch",
 		label: "Cua: batch",
 		description:
-			"Run up to 32 steps in one call, in order, stopping at the first that fails or whose check misses: input actions (click, move, drag, type, key, scroll; pixels from the latest screenshot), ax_act on an element by id or by name and role, reorder a table's or list's rows into an order given by their names (it drags them one at a time and checks each drop in the accessibility tree), wait_for an element to appear (gone: true, to go) or for the screen to change, and expect checks on elements and values. Returns one line per step, then what changed in the accessibility tree and/or a screenshot. Use it for a sequence you already know, such as filling a form and pressing its buttons or reordering a list and pressing Done, with wait_for before acting on a dialog that a step opens.",
+			"Run up to 32 steps in one call, in order, stopping at the first that fails or whose check misses: input actions (click, move, drag, type, key, scroll; pixels from the latest screenshot), ax_act on an element by id or by name and role, reorder a table's or list's rows into an order given by their names (it drags them one at a time and checks each drop in the accessibility tree), wait_for an element to appear (gone: true, to go) or for the screen to change, and expect checks on elements and values. On the macOS host a click, hover, drag or ax_act first brings its app to the front (unless localhost.background is set), and a sheet or alert that comes up stops the batch before the next step unless that step names an element in it or onDialog answers it; a stopped batch lists the dialog with ids. Returns one line per step, then what changed in the accessibility tree and/or a screenshot. Use it for a sequence you already know, such as filling a form and pressing its buttons or reordering a list and pressing Done.",
 		parameters: BatchParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {
@@ -50,6 +64,7 @@ export function createBatchTool(manager: SandboxManager, client: CuaClient, guar
 					steps: params.steps,
 					app: params.app,
 					screenshot: params.screenshot,
+					onDialog: params.onDialog,
 				});
 				const failed = result.steps.findIndex((step) => !step.ok);
 				if (failed >= 0) {
@@ -76,8 +91,10 @@ function describeRun(steps: ReadonlyArray<BatchStep>, outcomes: ReadonlyArray<St
 }
 
 function describeOutcome(outcome: StepOutcome): string {
-	if (!outcome.ok) {
-		return `FAILED (${outcome.ms} ms) - ${outcome.error}`;
-	}
-	return `ok (${outcome.ms} ms)${outcome.detail === undefined ? "" : ` - ${outcome.detail}`}`;
+	const head = `${outcome.ok ? "ok" : "FAILED"} (${outcome.ms} ms)`;
+	const said = outcome.ok ? outcome.detail : outcome.error;
+	const notes = [said, outcome.front, ...outcome.answered.map((answer) => `Then ${answer}.`)].filter(
+		(note): note is string => note !== undefined,
+	);
+	return notes.length === 0 ? head : `${head} - ${notes.join(" ")}`;
 }

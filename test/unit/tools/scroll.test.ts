@@ -20,7 +20,7 @@ function makeClient(): CuaClient {
 		drag: vi.fn(),
 		type: vi.fn(),
 		key: vi.fn(),
-		scroll: vi.fn(async () => ({ kind: "none" as const })),
+		scroll: vi.fn(async () => ({ kind: "none" as const, front: undefined })),
 		shell: vi.fn(),
 		uiTree: vi.fn(),
 		batch: vi.fn(),
@@ -42,7 +42,7 @@ describe("createScrollTool", () => {
 		await tool.execute("call-1", { x: 100, y: 200, dx: 1, dy: -3 }, undefined, undefined, {} as never);
 		// then
 		expect(client.scroll).toHaveBeenCalledWith(
-			{ kind: "localhost" },
+			{ kind: "localhost", background: false },
 			{ x: 100, y: 200, scrollX: 1, scrollY: -3, screenshot: true },
 		);
 	});

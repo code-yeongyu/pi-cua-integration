@@ -55,6 +55,15 @@ export type BatchStep =
 	  })
 	| (ElementCheck & { readonly do: "expect" });
 
+/** How a batch answers a sheet or alert its steps did not plan for: the button to press, or several to try in order. */
+export interface OnDialog {
+	readonly press: string | ReadonlyArray<string>;
+}
+
+export function encodeOnDialog(rule: OnDialog): Record<string, unknown> {
+	return { press: typeof rule.press === "string" ? [rule.press] : Array.from(rule.press) };
+}
+
 export function batchTimeoutMs(steps: ReadonlyArray<BatchStep>): number {
 	const waits = steps.map((step) => {
 		switch (step.do) {

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 
-import { normalizeConfig } from "../../../src/config/normalize.js";
+import { normalizeConfig, type ResolvedCuaConfig } from "../../../src/config/normalize.js";
 import { createCuaClient } from "../../../src/cua/client.js";
 import type { DaemonHandle } from "../../../src/cua/daemon.js";
 import type { ToolDefinition } from "../../../src/pi/index.js";
@@ -34,11 +34,15 @@ export function fakeDaemon(answer: (call: DaemonCall) => unknown): {
 	return { daemon, calls };
 }
 
-export function localhostTools(daemon: DaemonHandle, guard: ActionGuard): ReadonlyMap<string, ToolDefinition> {
+export function localhostTools(
+	daemon: DaemonHandle,
+	guard: ActionGuard,
+	config: ResolvedCuaConfig = normalizeConfig({ mode: "localhost" }),
+): ReadonlyMap<string, ToolDefinition> {
 	const client = createCuaClient(daemon);
 	const manager = new SandboxManager({
 		client,
-		config: normalizeConfig({ mode: "localhost" }),
+		config,
 		mode: "localhost",
 		env: {},
 	});

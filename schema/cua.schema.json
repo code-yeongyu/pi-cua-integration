@@ -64,6 +64,10 @@
 				"confirmDestructive": {
 					"type": "boolean",
 					"default": true
+				},
+				"background": {
+					"type": "boolean",
+					"default": false
 				}
 			}
 		},

@@ -1,4 +1,4 @@
-import { type BatchStep, batchTimeoutMs, encodeStep } from "./batch.js";
+import { type BatchStep, batchTimeoutMs, encodeOnDialog, encodeStep, type OnDialog } from "./batch.js";
 import type { DaemonHandle } from "./daemon.js";
 import {
 	type AfterAction,
@@ -17,7 +17,10 @@ import {
 	type UiTree,
 } from "./responses.js";
 
-export type Target = { readonly kind: "sandbox"; readonly name: string } | { readonly kind: "localhost" };
+/** A sandbox by name, or the host; background leaves the host's front app to the user (localhost.background). */
+export type Target =
+	| { readonly kind: "sandbox"; readonly name: string }
+	| { readonly kind: "localhost"; readonly background: boolean };
 
 /** A pixel in the latest screenshot. */
 export interface Point {
@@ -32,7 +35,7 @@ function encodeTarget(target: Target): Record<string, unknown> {
 	if (target.kind === "sandbox") {
 		return { target_kind: "sandbox", target_name: target.name };
 	}
-	return { target_kind: "localhost" };
+	return target.background ? { target_kind: "localhost", background: true } : { target_kind: "localhost" };
 }
 
 export interface CuaClient {
@@ -85,6 +88,7 @@ export interface CuaClient {
 			readonly steps: ReadonlyArray<BatchStep>;
 			readonly app?: string | undefined;
 			readonly screenshot?: boolean | undefined;
+			readonly onDialog?: OnDialog | undefined;
 		},
 	): Promise<BatchResult>;
 }
@@ -178,6 +182,7 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 				steps: input.steps.map(encodeStep),
 				app: input.app,
 				screenshot: input.screenshot,
+				on_dialog: input.onDialog === undefined ? undefined : encodeOnDialog(input.onDialog),
 			};
 			return decodeBatchResult(await daemon.call("batch", params, batchTimeoutMs(input.steps)));
 		},

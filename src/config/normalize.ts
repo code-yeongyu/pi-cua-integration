@@ -28,6 +28,8 @@ export interface ResolvedCloudConfig {
 
 export interface ResolvedLocalhostConfig {
 	readonly confirmDestructive: boolean;
+	/** Leave the front to the user: input never activates an app first. */
+	readonly background: boolean;
 }
 
 export interface ResolvedPythonConfig {
@@ -80,6 +82,7 @@ export function normalizeConfig(input: CuaConfig | undefined): ResolvedCuaConfig
 
 	const localhost: ResolvedLocalhostConfig = {
 		confirmDestructive: input?.localhost?.confirmDestructive ?? true,
+		background: input?.localhost?.background ?? false,
 	};
 
 	const python: ResolvedPythonConfig = {

@@ -17,15 +17,16 @@ export function wantsScreenshot(requested: boolean | undefined): boolean {
 }
 
 export function actionResult(summary: string, after: AfterAction): AgentToolResult<undefined> {
+	const done = after.front === undefined ? summary : `${summary} ${after.front}`;
 	switch (after.kind) {
 		case "none":
-			return textResult(summary);
+			return textResult(done);
 		case "screenshot-failed":
 			return textResult(
-				`${summary} The screenshot after it failed (${after.error}); call cua_screenshot to see the screen.`,
+				`${done} The screenshot after it failed (${after.error}); call cua_screenshot to see the screen.`,
 			);
 		case "screenshot":
-			return multiContentResult(after.screenshot, `${summary} ${describeSettle(after.screenshot)}`);
+			return multiContentResult(after.screenshot, `${done} ${describeSettle(after.screenshot)}`);
 		default:
 			return unreachable(after);
 	}

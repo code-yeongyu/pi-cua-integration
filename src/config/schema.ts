@@ -86,6 +86,12 @@ export const LocalhostConfigSchema = Type.Object(
 				description: "When true, destructive shell commands prompt the user before execution. Default true.",
 			}),
 		),
+		background: Type.Optional(
+			Type.Boolean({
+				description:
+					"When true, the agent works while you keep using the Mac: no input brings an app to the front first. Default false: a click, hover, drag or accessibility action first activates the app it goes to.",
+			}),
+		),
 	},
 	{ additionalProperties: false, description: "Localhost (unsandboxed) mode settings." },
 );

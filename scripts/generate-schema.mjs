@@ -51,6 +51,7 @@ const localhostConfig = {
 	additionalProperties: false,
 	properties: {
 		confirmDestructive: { type: "boolean", default: true },
+		background: { type: "boolean", default: false },
 	},
 };
 

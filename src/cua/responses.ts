@@ -25,11 +25,12 @@ export interface SettledScreenshot extends ScreenshotResult {
 	readonly settleMs: number;
 }
 
-/** What an input action reports about the screen after it ran. */
-export type AfterAction =
+/** What an input action reports about the screen after it ran, and whether its app was brought to the front first. */
+export type AfterAction = { readonly front: string | undefined } & (
 	| { readonly kind: "none" }
 	| { readonly kind: "screenshot"; readonly screenshot: SettledScreenshot }
-	| { readonly kind: "screenshot-failed"; readonly error: string };
+	| { readonly kind: "screenshot-failed"; readonly error: string }
+);
 
 export interface ShellResult {
 	readonly stdout: string;
@@ -43,10 +44,14 @@ export interface UiTree {
 	readonly revision: number;
 }
 
-/** How one batch step went; detail says what an accessibility step did or found. */
-export type StepOutcome =
+/**
+ * How one batch step went: detail says what an accessibility step did or found, front that its app was brought to the
+ * front first, and answered which dialogs on_dialog answered after it.
+ */
+export type StepOutcome = { readonly front: string | undefined; readonly answered: ReadonlyArray<string> } & (
 	| { readonly ok: true; readonly ms: number; readonly detail: string | undefined }
-	| { readonly ok: false; readonly ms: number; readonly error: string };
+	| { readonly ok: false; readonly ms: number; readonly error: string }
+);
 
 /** The screen at the end of a batch: settled after its last action, taken as it was, or none. */
 export type BatchScreen =
@@ -104,6 +109,16 @@ function optionalString(value: unknown, method: string, field: string): string |
 	return value === undefined ? undefined : expectString(value, method, field);
 }
 
+function optionalStrings(value: unknown, method: string, field: string): ReadonlyArray<string> {
+	if (value === undefined) {
+		return [];
+	}
+	if (!Array.isArray(value)) {
+		throw new Error(`Invalid cua daemon response for ${method}: expected array field '${field}'`);
+	}
+	return value.map((item) => expectString(item, method, field));
+}
+
 export function decodePingResult(value: unknown): { ok: boolean; daemonVersion: string } {
 	const record = expectRecord(value, "ping");
 	if (typeof record["ok"] !== "boolean") {
@@ -155,16 +170,18 @@ export function decodeScreenshotResult(value: unknown): ScreenshotResult {
 
 export function decodeAfterAction(value: unknown, method: string): AfterAction {
 	const record = expectRecord(value, method);
+	const front = optionalString(record["front"], method, "front");
 	const failure = record["screenshot_error"];
 	if (typeof failure === "string") {
-		return { kind: "screenshot-failed", error: failure };
+		return { kind: "screenshot-failed", error: failure, front };
 	}
 	if (record["screenshot"] === undefined) {
-		return { kind: "none" };
+		return { kind: "none", front };
 	}
 	return {
 		kind: "screenshot",
 		screenshot: decodeSettledScreenshot(expectRecord(record["screenshot"], method), method),
+		front,
 	};
 }
 
@@ -207,10 +224,12 @@ export function decodeBatchResult(value: unknown): BatchResult {
 function decodeStepOutcome(value: unknown): StepOutcome {
 	const step = expectRecord(value, "batch");
 	const ms = expectNumber(step["ms"], "batch", "ms");
+	const front = optionalString(step["front"], "batch", "front");
+	const answered = optionalStrings(step["answered"], "batch", "answered");
 	if (step["ok"] === true) {
-		return { ok: true, ms, detail: optionalString(step["detail"], "batch", "detail") };
+		return { ok: true, ms, detail: optionalString(step["detail"], "batch", "detail"), front, answered };
 	}
-	return { ok: false, ms, error: expectString(step["error"], "batch", "error") };
+	return { ok: false, ms, error: expectString(step["error"], "batch", "error"), front, answered };
 }
 
 function decodeBatchScreen(record: Record<string, unknown>): BatchScreen {

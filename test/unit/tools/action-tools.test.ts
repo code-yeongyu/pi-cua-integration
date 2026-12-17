@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { normalizeConfig } from "../../../src/config/normalize.js";
 import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { type DaemonCall, fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 
@@ -103,6 +104,31 @@ describe("cua pointer requests", () => {
 			expect(calls).toEqual([call]);
 		},
 	);
+});
+
+describe("cua input and the front app", () => {
+	it("#given localhost.background in the config #when a click runs #then the daemon is told to leave the front app to the user", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ ok: true }));
+		const config = normalizeConfig({ mode: "localhost", localhost: { background: true } });
+		const tools = localhostTools(daemon, new ActionGuard(), config);
+		// when
+		await run(tools, "cua_click", { x: 5, y: 6, screenshot: false });
+		// then
+		expect(calls[0]?.params["background"]).toBe(true);
+	});
+
+	it("#given a click whose app the daemon brought to the front #when it runs #then the result says so after the click", async () => {
+		// given
+		const { daemon } = fakeDaemon(() => ({ ok: true, front: "Brought BenchLab to the front first." }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_click", { x: 5, y: 6, screenshot: false });
+		// then
+		expect(result.content).toEqual([
+			{ type: "text", text: "left click at (5, 6). Brought BenchLab to the front first." },
+		]);
+	});
 });
 
 describe("cua action ordering", () => {

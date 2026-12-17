@@ -107,6 +107,34 @@ describe("cua_batch", () => {
 		expect(calls.map((call) => call.method)).toEqual(["batch"]);
 	});
 
+	it("#given onDialog and a step that brought its app to the front and answered a dialog #when the batch runs #then the rule reaches the daemon as a list and the step's line says both", async () => {
+		// given
+		const step = {
+			ok: true,
+			ms: 70,
+			detail: 'Pressed AXButton "Next".',
+			front: "Brought BenchLab to the front first.",
+			answered: ['answered a sheet "Allow Photos?" with "Don\'t Allow"'],
+		};
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [step], tree: TREE }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_batch", {
+			steps: [{ do: "ax_act", name: "Next", action: "press" }],
+			onDialog: { press: "Don't Allow" },
+		});
+		// then
+		expect(calls[0]?.params["on_dialog"]).toEqual({ press: ["Don't Allow"] });
+		expect(result.content).toEqual([
+			{
+				type: "text",
+				text: expect.stringContaining(
+					'1. press element "Next": ok (70 ms) - Pressed AXButton "Next". Brought BenchLab to the front first. Then answered a sheet "Allow Photos?" with "Don\'t Allow".',
+				),
+			},
+		]);
+	});
+
 	it("#given a batch that answers with a settled screenshot #when it runs #then the image leads the result", async () => {
 		// given
 		const screenshot = { data_b64: "/9j/END", mime: "image/jpeg", width: 1280, height: 831, settle: "settled" };

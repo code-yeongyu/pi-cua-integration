@@ -55,7 +55,7 @@ export class SandboxManager {
 					"Sandbox name was provided but the current mode is localhost; no sandboxes are tracked.",
 				);
 			}
-			return { kind: "localhost" };
+			return { kind: "localhost", background: this.config.localhost.background };
 		}
 		const explicit = name ?? this.defaultSandboxName;
 		if (explicit === undefined) {

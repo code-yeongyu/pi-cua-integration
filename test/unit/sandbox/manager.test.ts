@@ -54,7 +54,7 @@ describe("SandboxManager", () => {
 		// when
 		const target = manager.resolveTarget();
 		// then
-		expect(target).toEqual({ kind: "localhost" });
+		expect(target).toEqual({ kind: "localhost", background: false });
 	});
 
 	it("#given localhost mode #when startSandbox called #then throws", async () => {

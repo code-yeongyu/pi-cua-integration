@@ -37,7 +37,7 @@ describe("createCuaClient screenshot", () => {
 			}),
 		);
 		// when
-		const screenshot = await client.screenshot({ kind: "localhost" });
+		const screenshot = await client.screenshot({ kind: "localhost", background: false });
 		// then
 		expect(screenshot).toEqual({ data: "/9j/AAAA", mimeType: "image/jpeg", width: 1280, height: 831 });
 	});
@@ -58,7 +58,7 @@ describe("createCuaClient screenshot", () => {
 			}),
 		);
 		// when
-		const after = await client.click({ kind: "localhost" }, { x: 1, y: 2, screenshot: true });
+		const after = await client.click({ kind: "localhost", background: false }, { x: 1, y: 2, screenshot: true });
 		// then
 		expect(after).toEqual({
 			kind: "screenshot",
@@ -89,7 +89,7 @@ describe("createCuaClient screenshot", () => {
 			}),
 		);
 		// when
-		const decoding = client.click({ kind: "localhost" }, { x: 1, y: 2, screenshot: true });
+		const decoding = client.click({ kind: "localhost", background: false }, { x: 1, y: 2, screenshot: true });
 		// then
 		await expect(decoding).rejects.toThrow(/settle/);
 	});
@@ -98,7 +98,7 @@ describe("createCuaClient screenshot", () => {
 		// given
 		const client = createCuaClient(daemonAnswering({ data_b64: "R0lGODlh", mime: "image/gif", width: 1, height: 1 }));
 		// when
-		const decoding = client.screenshot({ kind: "localhost" });
+		const decoding = client.screenshot({ kind: "localhost", background: false });
 		// then
 		await expect(decoding).rejects.toThrow(/mime/);
 	});
