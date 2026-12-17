@@ -8,8 +8,12 @@ export interface SandboxSummary {
 	readonly createdAt: number;
 }
 
+export type ScreenshotMimeType = "image/jpeg" | "image/png";
+
 export interface ScreenshotResult {
-	readonly pngBase64: string;
+	/** Base64 image bytes, already sized for the model; click coordinates are pixels in this image. */
+	readonly data: string;
+	readonly mimeType: ScreenshotMimeType;
 	readonly width: number;
 	readonly height: number;
 }
@@ -51,6 +55,10 @@ function isSandboxMode(value: unknown): value is SandboxSummary["mode"] {
 	return value === "local" || value === "cloud";
 }
 
+function isScreenshotMimeType(value: unknown): value is ScreenshotMimeType {
+	return value === "image/jpeg" || value === "image/png";
+}
+
 function decodePingResult(value: unknown): { ok: boolean; daemonVersion: string } {
 	const record = expectRecord(value, "ping");
 	if (typeof record["ok"] !== "boolean") {
@@ -88,8 +96,13 @@ function decodeListSandboxesResult(value: unknown): ReadonlyArray<SandboxSummary
 
 function decodeScreenshotResult(value: unknown): ScreenshotResult {
 	const record = expectRecord(value, "screenshot");
+	const mimeType = record["mime"];
+	if (!isScreenshotMimeType(mimeType)) {
+		throw new Error("Invalid cua daemon response for screenshot: expected mime 'image/jpeg' or 'image/png'");
+	}
 	return {
-		pngBase64: expectString(record["png_b64"], "screenshot", "png_b64"),
+		data: expectString(record["data_b64"], "screenshot", "data_b64"),
+		mimeType,
 		width: expectNumber(record["width"], "screenshot", "width"),
 		height: expectNumber(record["height"], "screenshot", "height"),
 	};

@@ -7,8 +7,8 @@ import { textResult } from "./result.js";
 
 export const ClickParams = Type.Object(
 	{
-		x: Type.Integer({ description: "X coordinate in pixels." }),
-		y: Type.Integer({ description: "Y coordinate in pixels." }),
+		x: Type.Integer({ description: "X pixel in the latest cua_screenshot image." }),
+		y: Type.Integer({ description: "Y pixel in the latest cua_screenshot image." }),
 		button: Type.Optional(
 			Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("middle")], {
 				description: "Mouse button. Default left.",

@@ -16,19 +16,34 @@ import error in the ready event so the TypeScript side can warn cleanly.
 from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK
-import base64
 import importlib
+import importlib.util
 import inspect
-import io
 import json
 import os
-import struct
 import sys
 import threading
 import traceback
+from types import ModuleType
 from typing import Any
 
-DAEMON_VERSION = "0.1.0"
+
+def _load_sibling(name: str) -> ModuleType:
+	"""Import a module shipped next to this file, whether it runs as a script or is loaded by path."""
+	path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+	spec = importlib.util.spec_from_file_location(f"pi_cua_{name}", path)
+	assert spec is not None and spec.loader is not None
+	module = importlib.util.module_from_spec(spec)
+	# dataclasses resolve string annotations through sys.modules, so register before executing.
+	sys.modules[spec.name] = module
+	spec.loader.exec_module(module)
+	return module
+
+
+screen_capture = _load_sibling("screen_capture")
+screen_sources = _load_sibling("screen_sources")
+
+DAEMON_VERSION = "0.2.0"
 
 
 def _emit(event: dict[str, Any]) -> None:
@@ -41,11 +56,8 @@ def _log(level: str, message: str) -> None:
 	_emit({"type": "log", "level": level, "message": message})
 
 
-def _png_dimensions(png_bytes: bytes) -> tuple[int, int]:
-	if len(png_bytes) < 24 or not png_bytes.startswith(b"\x89PNG\r\n\x1a\n") or png_bytes[12:16] != b"IHDR":
-		raise ValueError("Screenshot bytes are not a PNG image.")
-	width, height = struct.unpack(">II", png_bytes[16:24])
-	return int(width), int(height)
+def _target_key(kind: str | None, name: str | None) -> str:
+	return f"{kind}:{name or ''}"
 
 
 def _split_key_chord(chord: str) -> list[str]:
@@ -156,6 +168,7 @@ class Daemon:
 		self._sandboxes: dict[str, Any] = {}
 		self._localhost: Any | None = None
 		self._sandbox_meta: dict[str, dict[str, Any]] = {}
+		self._screens = screen_capture.ScreenCapture(_log, screen_sources.discover_local_sources)
 		self._lock: asyncio.Lock | None = None
 		self._stop: asyncio.Event | None = None
 
@@ -230,6 +243,7 @@ class Daemon:
 			raise ValueError("stop_sandbox requires name (string).")
 		sandbox = self._sandboxes.pop(name, None)
 		self._sandbox_meta.pop(name, None)
+		self._screens.forget(_target_key("sandbox", name))
 		if sandbox is None:
 			raise ValueError(f"Sandbox '{name}' is not active.")
 		try:
@@ -257,36 +271,22 @@ class Daemon:
 			)
 		return {"sandboxes": entries}
 
+	def _target_point(self, params: dict[str, Any]) -> tuple[int, int]:
+		"""Pixel coordinates from the target's latest screenshot, mapped to the target's own coordinates."""
+		key = _target_key(params.get("target_kind"), params.get("target_name"))
+		return self._screens.to_target(key, int(params["x"]), int(params["y"]))
+
 	async def handle_screenshot(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		raw = await target.screenshot()
-		if isinstance(raw, bytes):
-			png_bytes = raw
-		elif isinstance(raw, str):
-			png_bytes = base64.b64decode(raw)
-		elif hasattr(raw, "save"):
-			buffer = io.BytesIO()
-			raw.save(buffer, format="PNG")
-			png_bytes = buffer.getvalue()
-		elif isinstance(raw, dict) and "data" in raw:
-			data = raw["data"]
-			png_bytes = base64.b64decode(data) if isinstance(data, str) else bytes(data)
-		else:
-			raise TypeError(f"Unsupported screenshot return type: {type(raw).__name__}")
-		width = getattr(raw, "width", 0) if not isinstance(raw, (bytes, str, dict)) else 0
-		height = getattr(raw, "height", 0) if not isinstance(raw, (bytes, str, dict)) else 0
-		if not width or not height:
-			width, height = _png_dimensions(png_bytes)
-		return {
-			"png_b64": base64.b64encode(png_bytes).decode("ascii"),
-			"width": int(width or 0),
-			"height": int(height or 0),
-		}
+		kind = params.get("target_kind")
+		frame = await self._screens.capture(
+			_target_key(kind, params.get("target_name")), target, localhost=kind == "localhost"
+		)
+		return frame.to_result()
 
 	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		x = int(params["x"])
-		y = int(params["y"])
+		x, y = self._target_point(params)
 		button = params.get("button", "left")
 		clicks = int(params.get("clicks", 1))
 		mouse = getattr(target, "mouse", None)
@@ -345,8 +345,7 @@ class Daemon:
 
 	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
-		x = int(params["x"])
-		y = int(params["y"])
+		x, y = self._target_point(params)
 		scroll_x = int(params.get("scroll_x", params.get("dx", 0)))
 		scroll_y = int(params.get("scroll_y", params.get("dy", 0)))
 		mouse = getattr(target, "mouse", None)

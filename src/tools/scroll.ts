@@ -7,8 +7,8 @@ import { textResult } from "./result.js";
 
 export const ScrollParams = Type.Object(
 	{
-		x: Type.Integer({ description: "X coordinate where the scroll originates." }),
-		y: Type.Integer({ description: "Y coordinate where the scroll originates." }),
+		x: Type.Integer({ description: "X pixel in the latest cua_screenshot image where the scroll originates." }),
+		y: Type.Integer({ description: "Y pixel in the latest cua_screenshot image where the scroll originates." }),
 		dx: Type.Optional(Type.Integer({ description: "Horizontal wheel delta. Positive values scroll right." })),
 		dy: Type.Optional(Type.Integer({ description: "Vertical wheel delta. Negative values scroll down." })),
 		scrollX: Type.Optional(Type.Integer({ description: "Alias for dx. Positive values scroll right." })),
