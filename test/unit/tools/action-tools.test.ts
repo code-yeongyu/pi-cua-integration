@@ -111,6 +111,51 @@ describe("cua action screenshots", () => {
 	});
 });
 
+describe("cua pointer requests", () => {
+	it.each([
+		{
+			tool: "cua_move",
+			params: { x: 640, y: 12, screenshot: false },
+			call: { method: "move", params: { target_kind: "localhost", x: 640, y: 12, screenshot: false } },
+		},
+		{
+			tool: "cua_drag",
+			params: { from: { x: 100, y: 200 }, to: { x: 100, y: 420 } },
+			call: {
+				method: "drag",
+				params: { target_kind: "localhost", from_x: 100, from_y: 200, to_x: 100, to_y: 420, screenshot: true },
+			},
+		},
+		{
+			tool: "cua_click",
+			params: { x: 5, y: 6, modifiers: ["cmd", "shift"], screenshot: false },
+			call: {
+				method: "click",
+				params: {
+					target_kind: "localhost",
+					x: 5,
+					y: 6,
+					button: "left",
+					clicks: 1,
+					modifiers: ["cmd", "shift"],
+					screenshot: false,
+				},
+			},
+		},
+	])(
+		"#given $tool #when it runs #then the daemon receives the request in its wire shape",
+		async ({ tool, params, call }) => {
+			// given
+			const { daemon, calls } = fakeDaemon(() => ({ ok: true }));
+			const tools = localhostTools(daemon, new ActionGuard());
+			// when
+			await run(tools, tool, params);
+			// then
+			expect(calls).toEqual([call]);
+		},
+	);
+});
+
 describe("cua action ordering", () => {
 	it("#given the registered tools #when their execution modes are read #then only the read-only screenshot and sandbox list may run in parallel", () => {
 		// given

@@ -302,10 +302,24 @@ class Daemon:
 
 	async def handle_click(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
+		request = input_actions.Click(
+			point=self._target_point(params, params["x"], params["y"]),
+			button=input_actions.parse_button(str(params.get("button", "left"))),
+			clicks=int(params.get("clicks", 1)),
+			modifiers=tuple(str(key) for key in params.get("modifiers") or ()),
+		)
+		return await self._act(params, target, lambda: input_actions.click(target, request))
+
+	async def handle_move(self, params: dict[str, Any]) -> dict[str, Any]:
+		target = await self._resolve_target(params)
 		point = self._target_point(params, params["x"], params["y"])
-		button = input_actions.parse_button(str(params.get("button", "left")))
-		clicks = int(params.get("clicks", 1))
-		return await self._act(params, target, lambda: input_actions.click(target, point, button, clicks))
+		return await self._act(params, target, lambda: input_actions.move(target, point))
+
+	async def handle_drag(self, params: dict[str, Any]) -> dict[str, Any]:
+		target = await self._resolve_target(params)
+		start = self._target_point(params, params["from_x"], params["from_y"])
+		end = self._target_point(params, params["to_x"], params["to_y"])
+		return await self._act(params, target, lambda: input_actions.drag(target, start, end))
 
 	async def handle_type(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
@@ -321,9 +335,8 @@ class Daemon:
 	async def handle_scroll(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		point = self._target_point(params, params["x"], params["y"])
-		scroll_x = int(params.get("scroll_x", params.get("dx", 0)))
-		scroll_y = int(params.get("scroll_y", params.get("dy", 0)))
-		return await self._act(params, target, lambda: input_actions.scroll(target, point, scroll_x, scroll_y))
+		delta = (int(params.get("scroll_x", params.get("dx", 0))), int(params.get("scroll_y", params.get("dy", 0))))
+		return await self._act(params, target, lambda: input_actions.scroll(target, point, delta))
 
 	async def handle_shell(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)

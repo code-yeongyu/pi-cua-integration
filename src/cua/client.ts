@@ -14,6 +14,15 @@ import {
 
 export type Target = { readonly kind: "sandbox"; readonly name: string } | { readonly kind: "localhost" };
 
+/** A pixel in the latest screenshot. */
+export interface Point {
+	readonly x: number;
+	readonly y: number;
+}
+
+/** Keys a click can hold; cmd is Command on macOS and the Super/Windows key elsewhere. */
+export type Modifier = "shift" | "ctrl" | "alt" | "cmd";
+
 function encodeTarget(target: Target): Record<string, unknown> {
 	if (target.kind === "sandbox") {
 		return { target_kind: "sandbox", target_name: target.name };
@@ -38,8 +47,17 @@ export interface CuaClient {
 	screenshot(target: Target): Promise<ScreenshotResult>;
 	click(
 		target: Target,
-		input: { x: number; y: number; button?: "left" | "right" | "middle"; clicks?: number; screenshot: boolean },
+		input: {
+			x: number;
+			y: number;
+			button?: "left" | "right" | "middle";
+			clicks?: number;
+			modifiers?: ReadonlyArray<Modifier>;
+			screenshot: boolean;
+		},
 	): Promise<AfterAction>;
+	move(target: Target, input: { x: number; y: number; screenshot: boolean }): Promise<AfterAction>;
+	drag(target: Target, input: { from: Point; to: Point; screenshot: boolean }): Promise<AfterAction>;
 	type(target: Target, input: { text: string; screenshot: boolean }): Promise<AfterAction>;
 	key(target: Target, input: { keys: ReadonlyArray<string> | string; screenshot: boolean }): Promise<AfterAction>;
 	scroll(
@@ -87,6 +105,19 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 				y: input.y,
 				button: input.button ?? "left",
 				clicks: input.clicks ?? 1,
+				modifiers: input.modifiers ?? [],
+				screenshot: input.screenshot,
+			});
+		},
+		async move(target, input) {
+			return act("move", target, { x: input.x, y: input.y, screenshot: input.screenshot });
+		},
+		async drag(target, input) {
+			return act("drag", target, {
+				from_x: input.from.x,
+				from_y: input.from.y,
+				to_x: input.to.x,
+				to_y: input.to.y,
 				screenshot: input.screenshot,
 			});
 		},

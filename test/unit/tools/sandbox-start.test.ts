@@ -16,6 +16,8 @@ function makeClient(): CuaClient {
 		listSandboxes: vi.fn(),
 		screenshot: vi.fn(),
 		click: vi.fn(),
+		move: vi.fn(),
+		drag: vi.fn(),
 		type: vi.fn(),
 		key: vi.fn(),
 		scroll: vi.fn(),

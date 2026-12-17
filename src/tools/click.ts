@@ -16,6 +16,15 @@ export const ClickParams = Type.Object(
 			}),
 		),
 		clicks: Type.Optional(Type.Integer({ description: "Number of clicks (1=single, 2=double, 3=triple)." })),
+		modifiers: Type.Optional(
+			Type.Array(
+				Type.Union([Type.Literal("shift"), Type.Literal("ctrl"), Type.Literal("alt"), Type.Literal("cmd")]),
+				{
+					description:
+						"Keys held during the click, e.g. ['shift'] to extend a selection or ['cmd'] to add to one on macOS. cmd is Command on macOS and the Super/Windows key elsewhere.",
+				},
+			),
+		),
 		screenshot: ScreenshotAfterParam,
 		sandbox: Type.Optional(Type.String()),
 	},
@@ -40,10 +49,12 @@ export function createClickTool(manager: SandboxManager, client: CuaClient, guar
 					y: params.y,
 					button: params.button ?? "left",
 					clicks: params.clicks ?? 1,
+					modifiers: params.modifiers ?? [],
 					screenshot: wantsScreenshot(params.screenshot),
 				});
 				const verb = params.clicks === 2 ? "double-click" : params.clicks === 3 ? "triple-click" : "click";
-				return actionResult(`${params.button ?? "left"} ${verb} at (${params.x}, ${params.y}).`, after);
+				const held = params.modifiers?.length ? ` with ${params.modifiers.join("+")}` : "";
+				return actionResult(`${params.button ?? "left"} ${verb}${held} at (${params.x}, ${params.y}).`, after);
 			});
 		},
 	});

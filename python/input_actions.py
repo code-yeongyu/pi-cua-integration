@@ -7,12 +7,30 @@ offer, so each action uses the methods the target has.
 
 from __future__ import annotations
 
+import asyncio  # noqa: ANYIO_OK - the daemon runs on asyncio and stays dependency-free aside from cua
 import inspect
 from collections.abc import Sequence
-from typing import Any, Literal, NoReturn
+from dataclasses import dataclass
+from typing import Any, Final, Literal, NoReturn
 
 Button = Literal["left", "right", "middle"]
 Point = tuple[int, int]
+
+# Apps start a drag only after seeing the pointer move with the button held, so a drag moves in
+# steps and pauses after the press and before the release.
+DRAG_STEPS: Final = 10
+DRAG_STEP_S: Final = 0.015
+DRAG_HOLD_S: Final = 0.05
+
+
+@dataclass(frozen=True, slots=True)
+class Click:
+	"""A click request: where, which button, how many times, and the keys held meanwhile."""
+
+	point: Point
+	button: Button
+	clicks: int
+	modifiers: tuple[str, ...] = ()
 
 
 class TargetInputError(RuntimeError):
@@ -53,15 +71,61 @@ def split_chord(chord: str) -> list[str]:
 	return keys
 
 
-async def click(target: Any, point: Point, button: Button, clicks: int) -> None:
-	"""Click a button once or more at a point; a left double click is one native double click."""
+async def click(target: Any, request: Click) -> None:
+	"""Click, holding the request's modifier keys down until the click is done."""
 	mouse = _mouse(target)
-	x, y = point
-	if button == "left" and clicks == 2 and hasattr(mouse, "double_click"):
+	if not request.modifiers:
+		await _click(mouse, request)
+		return
+	keyboard = _keyboard(target)
+	if not (hasattr(keyboard, "key_down") and hasattr(keyboard, "key_up")):
+		raise TargetInputError("keyboard key_down/key_up methods to hold modifier keys")
+	held: list[str] = []
+	try:
+		for key in request.modifiers:
+			await _maybe_await(keyboard.key_down(key))
+			held.append(key)
+		await _click(mouse, request)
+	finally:
+		for key in reversed(held):
+			await _maybe_await(keyboard.key_up(key))
+
+
+async def move(target: Any, point: Point) -> None:
+	"""Move the pointer without pressing a button, so hover effects show."""
+	mouse = _mouse(target)
+	if not hasattr(mouse, "move"):
+		raise TargetInputError(".mouse.move method")
+	await _maybe_await(mouse.move(*point))
+
+
+async def drag(target: Any, start: Point, end: Point) -> None:
+	"""Press the left button at start, move to end in steps, and release there."""
+	mouse = _mouse(target)
+	if not all(hasattr(mouse, name) for name in ("mouse_down", "move", "mouse_up")):
+		if not hasattr(mouse, "drag"):
+			raise TargetInputError(".mouse.drag method or mouse_down/move/mouse_up methods")
+		await _maybe_await(mouse.drag(*start, *end))
+		return
+	await _maybe_await(mouse.mouse_down(*start))
+	try:
+		await asyncio.sleep(DRAG_HOLD_S)
+		for point in _path(start, end):
+			await _maybe_await(mouse.move(*point))
+			await asyncio.sleep(DRAG_STEP_S)
+		await asyncio.sleep(DRAG_HOLD_S)
+	finally:
+		await _maybe_await(mouse.mouse_up(*end))
+
+
+async def _click(mouse: Any, request: Click) -> None:
+	"""Click a button once or more; a left double click is one native double click."""
+	x, y = request.point
+	if request.button == "left" and request.clicks == 2 and hasattr(mouse, "double_click"):
 		await _maybe_await(mouse.double_click(x, y))
 		return
-	for _ in range(clicks):
-		match button:
+	for _ in range(request.clicks):
+		match request.button:
 			case "left":
 				await _maybe_await(mouse.click(x, y) if hasattr(mouse, "click") else mouse.left_click(x, y))
 			case "right":
@@ -76,11 +140,11 @@ async def click(target: Any, point: Point, button: Button, clicks: int) -> None:
 				assert_never(unreachable)
 
 
-async def scroll(target: Any, point: Point, scroll_x: int, scroll_y: int) -> None:
+async def scroll(target: Any, point: Point, delta: Point) -> None:
 	mouse = _mouse(target)
 	if not hasattr(mouse, "scroll"):
 		raise TargetInputError(".mouse.scroll method")
-	await _maybe_await(mouse.scroll(*point, scroll_x, scroll_y))
+	await _maybe_await(mouse.scroll(*point, *delta))
 
 
 async def type_text(target: Any, text: str) -> None:
@@ -99,6 +163,14 @@ async def press(target: Any, chords: Sequence[str]) -> None:
 			await _maybe_await(keyboard.press(keys[0]))
 		else:
 			raise TargetInputError(f"keyboard method that can press {'+'.join(keys)!r}")
+
+
+def _path(start: Point, end: Point) -> list[Point]:
+	"""DRAG_STEPS evenly spaced points after start; the last one is end."""
+	(x0, y0), (x1, y1) = start, end
+	return [
+		(x0 + (x1 - x0) * step // DRAG_STEPS, y0 + (y1 - y0) * step // DRAG_STEPS) for step in range(1, DRAG_STEPS + 1)
+	]
 
 
 def _mouse(target: Any) -> Any:

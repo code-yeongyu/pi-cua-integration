@@ -4,7 +4,9 @@ import type { SandboxManager } from "../sandbox/manager.js";
 
 import type { ActionGuard } from "./action-guard.js";
 import { createClickTool } from "./click.js";
+import { createDragTool } from "./drag.js";
 import { createKeyTool } from "./key.js";
+import { createMoveTool } from "./move.js";
 import { createSandboxListTool } from "./sandbox-list.js";
 import { createSandboxStartTool } from "./sandbox-start.js";
 import { createSandboxStopTool } from "./sandbox-stop.js";
@@ -26,6 +28,8 @@ export function buildAllTools(options: ToolRegistrationOptions): ReadonlyArray<T
 		createSandboxListTool(manager),
 		createScreenshotTool(manager, client),
 		createClickTool(manager, client, guard),
+		createMoveTool(manager, client, guard),
+		createDragTool(manager, client, guard),
 		createTypeTool(manager, client, guard),
 		createKeyTool(manager, client, guard),
 		createScrollTool(manager, client, guard),

@@ -16,6 +16,8 @@ function clientReturning(screenshot: ScreenshotResult): CuaClient {
 		listSandboxes: vi.fn(),
 		screenshot: vi.fn(async () => screenshot),
 		click: vi.fn(),
+		move: vi.fn(),
+		drag: vi.fn(),
 		type: vi.fn(),
 		key: vi.fn(),
 		scroll: vi.fn(),
