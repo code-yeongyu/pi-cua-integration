@@ -55,7 +55,7 @@ Both are optional. When neither exists the defaults apply (local mode, Linux XFC
 | `startupTimeoutMs`    | integer | `30000`     |
 | `requestTimeoutMs`    | integer | `60000`     |
 
-`executable` is the interpreter the extension spawns for `python/daemon.py`; install `cua` into exactly this interpreter (`<executable> -m pip install --upgrade cua`). Current `cua` releases require Python `>=3.12,<3.14`:
+`executable` is the interpreter the extension spawns for `python/daemon.py`; install the pinned cua stack into exactly this interpreter (`<executable> -m pip install -r <package dir>/python/requirements.txt`; the session warning and `/cua` print the command with the absolute path). Do not use `pip install --upgrade cua`: `cua-sandbox` dropped `Localhost` in 0.9.1, so the daemon reports the newer cua as incompatible. The stack requires Python `>=3.12,<3.14`:
 
 - Python 3.14 is outside the supported range.
 - On Python 3.11, pip resolves the historical `cua==0.1.0`, whose import surface does not match the daemon's `import cua`; the session then reports that the Cua package is not installed.

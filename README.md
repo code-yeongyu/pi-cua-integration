@@ -20,8 +20,8 @@ Cua ([trycua/cua](https://github.com/trycua/cua)) computer-use integration for t
 ## Requirements
 
 - Node.js `>=22.19.0` (the pi runtime's minimum).
-- Python `>=3.12,<3.14` (3.12 or 3.13) with the [`cua`](https://pypi.org/project/cua/) package. Current `cua` releases require this range: Python 3.14 is not supported yet, and on Python 3.11 pip silently resolves the historical `cua==0.1.0`, which does not provide the `import cua` surface the daemon needs.
-- Install `cua` into the **same interpreter** the extension launches. The extension runs `python.executable` from the config (default `python3`); see [docs/CONFIG.md](docs/CONFIG.md#python).
+- Python `>=3.12,<3.14` (3.12 or 3.13) with the pinned cua stack in [`python/requirements.txt`](python/requirements.txt) (`cua==0.1.6`, `cua-sandbox>=0.8,<0.9`, plus the fast-capture packages). Do not `pip install --upgrade cua`: `cua-sandbox` dropped `Localhost` in 0.9.1, so current `cua` releases import fine but every tool fails. Python 3.14 is not supported yet, and on Python 3.11 pip silently resolves the historical `cua==0.1.0`, which does not provide the `import cua` surface the daemon needs.
+- Install the stack into the **same interpreter** the extension launches. The extension runs `python.executable` from the config (default `python3`); see [docs/CONFIG.md](docs/CONFIG.md#python). The session warning and `/cua` print the exact command with this package's absolute requirements path.
 
 ## Quick start
 
@@ -30,7 +30,8 @@ Cua ([trycua/cua](https://github.com/trycua/cua)) computer-use integration for t
 pi install git:github.com/code-yeongyu/pi-cua-integration
 # or, with senpi:
 senpi install git:github.com/code-yeongyu/pi-cua-integration
-python3 -m pip install --upgrade cua   # python3 must be 3.12 or 3.13
+# python3 must be 3.12 or 3.13; <package dir> is where pi cloned the package
+python3 -m pip install -r <package dir>/python/requirements.txt
 
 # 2. (Optional) project policy
 mkdir -p .pi && cat > .pi/cua.jsonc <<'EOF'
@@ -51,10 +52,10 @@ When the session starts you should see `[pi-cua] ready (mode=local, ...)`.
 
 ### Windows
 
-On Windows `python3` is often missing or resolves to the Microsoft Store execution alias, which makes the daemon fail to start (`cua python daemon exited (code=9009)`). Install `cua` with one exact interpreter and point `python.executable` at that same interpreter:
+On Windows `python3` is often missing or resolves to the Microsoft Store execution alias, which makes the daemon fail to start (`cua python daemon exited (code=9009)`). Install the pinned stack with one exact interpreter and point `python.executable` at that same interpreter:
 
 ```powershell
-C:\Path\To\Python313\python.exe -m pip install --upgrade cua
+C:\Path\To\Python313\python.exe -m pip install -r C:\Path\To\pi-cua-integration\python\requirements.txt
 ```
 
 ```jsonc

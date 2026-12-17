@@ -4,7 +4,12 @@ import { type CuaClient, createCuaClient } from "./cua/client.js";
 import { type DaemonHandle, startDaemon } from "./cua/daemon.js";
 import { errorMessage } from "./cua/errors.js";
 import { PYTHON_DAEMON_SCRIPT } from "./cua/paths.js";
-import { describeMissingCua, describeStartFailure } from "./cua/setup-diagnostics.js";
+import {
+	describeIncompatibleCua,
+	describeMissingCua,
+	describeStartFailure,
+	installCommand,
+} from "./cua/setup-diagnostics.js";
 import type { ExtensionAPI } from "./pi/index.js";
 import { SandboxManager } from "./sandbox/manager.js";
 import { resolveMode } from "./sandbox/mode.js";
@@ -83,7 +88,11 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 
 		if (!daemon.ready.cuaAvailable) {
 			ctx.ui.notify(
-				`[pi-cua] Cua Python package is not available (${daemon.ready.cuaImportError ?? "import failed"}). ${describeMissingCua(interpreter, daemon.ready.pythonVersion)}`,
+				`[pi-cua] Cua Python package is not available (${daemon.ready.cuaImportError ?? "import failed"}). ${
+					daemon.ready.cuaIncompatible === true
+						? describeIncompatibleCua(interpreter, daemon.ready.cuaVersion)
+						: describeMissingCua(interpreter, daemon.ready.pythonVersion)
+				}`,
 				"warning",
 			);
 		}
@@ -104,6 +113,7 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 			daemonVersion: daemon.ready.version,
 			cuaAvailable: daemon.ready.cuaAvailable,
 			cuaVersion: daemon.ready.cuaVersion,
+			installCommand: installCommand(interpreter),
 		});
 
 		ctx.ui.notify(`[pi-cua] ready (mode=${resolution.mode}, skill paths=${getSkillRoot()})`, "info");

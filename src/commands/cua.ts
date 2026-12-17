@@ -6,6 +6,8 @@ export interface CuaCommandOptions {
 	readonly daemonVersion: string;
 	readonly cuaAvailable: boolean;
 	readonly cuaVersion: string | null;
+	/** The command that installs the pinned cua stack into the daemon's interpreter. */
+	readonly installCommand: string;
 }
 
 function formatStatus(options: CuaCommandOptions): string {
@@ -15,7 +17,7 @@ function formatStatus(options: CuaCommandOptions): string {
 		`pi-cua-integration status`,
 		`  mode      : ${mgr.getMode()}`,
 		`  daemon    : ${options.daemonVersion}`,
-		`  cua       : ${options.cuaAvailable ? (options.cuaVersion ?? "available") : "NOT INSTALLED (pip install cua)"}`,
+		`  cua       : ${options.cuaAvailable ? (options.cuaVersion ?? "available") : `NOT READY (not installed or incompatible; run: ${options.installCommand})`}`,
 		`  sandboxes : ${active.length}`,
 	];
 	for (const entry of active) {

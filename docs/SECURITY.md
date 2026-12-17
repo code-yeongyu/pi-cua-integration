@@ -17,7 +17,7 @@
 |----------------------------------------------------------|------------|
 | Container/VM escape (kernel exploits in Docker/QEMU)     | Keep Docker / QEMU up to date. Use a hardened host. |
 | Prompt injection in screenshot content                   | Anthropic / OpenAI computer-use classifiers; review actions. |
-| Malicious Python packages in `pip install cua`           | Pin Cua version, audit dependencies. |
+| Malicious Python packages in the cua stack               | The stack is pinned in `python/requirements.txt`; audit dependencies. |
 | Compromised LiteLLM provider keys                        | Rotate keys; scope to least privilege. |
 | Host-side automation while running `localhost`           | Run only when explicitly opted in. |
 
@@ -34,7 +34,7 @@ Highest risk. The agent can read clipboard, take screenshots of any window, type
 
 ## Recommended hygiene
 
-1. **Pin Cua**: `pip install cua==<version>`; do not use `latest` in production.
+1. **Pin Cua**: install only from `python/requirements.txt` (`pip install -r`), which pins `cua` and `cua-sandbox`; do not use `latest` in production.
 2. **Scope LLM keys**: Use separate provider keys for the pi agent driving cua, and rotate often.
 3. **Block destructive shell** by default (`confirmDestructive: true`).
 4. **Set `ephemeral: true`** so sandboxes are destroyed at session shutdown.

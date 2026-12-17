@@ -51,9 +51,9 @@ delegation.
 `cua_screenshot` captures the main display (the one with the menu bar on
 macOS) and returns a JPEG sized for the model. Windows on other displays
 are not visible to the agent; move them to the main display first.
-Capture is fastest with `pyobjc-framework-ScreenCaptureKit` (macOS 14+)
-installed in the daemon's Python, then `mss`; without either, cua's own,
-slower screenshot is used.
+Capture is fastest with `pyobjc-framework-ScreenCaptureKit` (macOS 14+),
+then `mss`; both come with `python/requirements.txt`. Without either,
+cua's own, slower screenshot is used.
 
 ## Required permissions
 

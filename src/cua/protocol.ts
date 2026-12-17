@@ -26,6 +26,8 @@ export interface DaemonReadyEvent {
 	readonly cuaImportError: string | null;
 	/** The interpreter's version, e.g. "3.12.4"; absent from daemons that predate it. */
 	readonly pythonVersion?: string | null;
+	/** True when cua imports but lacks the Sandbox/Image/Localhost API the daemon needs; absent from older daemons. */
+	readonly cuaIncompatible?: boolean;
 }
 
 export interface DaemonLogEvent {
@@ -61,7 +63,8 @@ export function isEvent(value: unknown): value is DaemonEvent {
 			(typeof value["cuaImportError"] === "string" || value["cuaImportError"] === null) &&
 			(value["pythonVersion"] === undefined ||
 				typeof value["pythonVersion"] === "string" ||
-				value["pythonVersion"] === null)
+				value["pythonVersion"] === null) &&
+			(value["cuaIncompatible"] === undefined || typeof value["cuaIncompatible"] === "boolean")
 		);
 	}
 	if (type === "log") {

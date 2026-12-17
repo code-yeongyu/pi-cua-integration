@@ -1,0 +1,11 @@
+# The cua stack pi-cua-integration is tested against. Install with:
+#   <python> -m pip install -r <this file>
+# python/daemon.py needs cua.Localhost, which cua-sandbox dropped in 0.9.1, so cua and
+# cua-sandbox stay pinned to the last line that provides it. Python 3.12 or 3.13 only.
+cua==0.1.6
+cua-sandbox>=0.8,<0.9
+# Fast screen capture (python/screen_sources.py); cua's own screenshot is the slower fallback.
+Pillow
+mss
+pyobjc-framework-ScreenCaptureKit; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"

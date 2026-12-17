@@ -5,8 +5,9 @@ Speaks newline-delimited JSON-RPC on stdin/stdout. Each request is a JSON
 object with id (number), method (string), params (object). Each response is
 either {id, result} or {id, error: {code, message}}.
 
-Startup emits a single {type: "ready", version, cua_available, cua_version,
-cua_import_error, python_version} event.
+Startup emits a single {type: "ready", version, cuaAvailable, cuaVersion,
+cuaImportError, cuaIncompatible, pythonVersion} event. cuaIncompatible is true
+when cua imports but lacks the API below (newer cua dropped Localhost).
 
 This daemon depends on the cua Python package for sandbox/agent control
 when in use. When cua is missing the daemon still starts and reports the
@@ -59,23 +60,52 @@ def _target_key(kind: str | None, name: str | None) -> str:
 	return f"{kind}:{name or ''}"
 
 
-def _load_cua() -> tuple[Any, Any, Any, Any, bool, str | None, str | None]:
+REQUIRED_CUA_API = ("Sandbox", "Image", "Localhost")
+INSTALL_COMMAND = f"{sys.executable} -m pip install -r {os.path.join(os.path.dirname(os.path.abspath(__file__)), 'requirements.txt')}"
+
+
+def _load_cua() -> tuple[Any, Any, Any, Any, bool, str | None, str | None, bool]:
+	"""Import cua; returns (module, Sandbox, Image, Localhost, available, version, import_error, incompatible)."""
 	try:
 		cua_module = importlib.import_module("cua")
-		return (
-			cua_module,
-			getattr(cua_module, "Sandbox"),
-			getattr(cua_module, "Image"),
-			getattr(cua_module, "Localhost"),
-			True,
-			getattr(cua_module, "__version__", None),
-			None,
-		)
 	except Exception as error:  # noqa: BLE001
-		return None, None, None, None, False, None, f"{type(error).__name__}: {error}"
+		return None, None, None, None, False, None, f"{type(error).__name__}: {error}", False
+	version = getattr(cua_module, "__version__", None)
+	missing = [name for name in REQUIRED_CUA_API if not hasattr(cua_module, name)]
+	if missing:
+		installed = f"cua {version}" if version else "the installed cua"
+		return (
+			None,
+			None,
+			None,
+			None,
+			False,
+			version,
+			f"{installed} is incompatible: it has no {', '.join(missing)}. Install the pinned stack: {INSTALL_COMMAND}",
+			True,
+		)
+	return (
+		cua_module,
+		getattr(cua_module, "Sandbox"),
+		getattr(cua_module, "Image"),
+		getattr(cua_module, "Localhost"),
+		True,
+		version,
+		None,
+		False,
+	)
 
 
-cua, Sandbox, Image, Localhost, _CUA_AVAILABLE, _CUA_VERSION, _CUA_IMPORT_ERROR = _load_cua()
+(
+	cua,
+	Sandbox,
+	Image,
+	Localhost,
+	_CUA_AVAILABLE,
+	_CUA_VERSION,
+	_CUA_IMPORT_ERROR,
+	_CUA_INCOMPATIBLE,
+) = _load_cua()
 
 
 class CuaUnavailableError(RuntimeError):
@@ -85,7 +115,7 @@ class CuaUnavailableError(RuntimeError):
 def _require_cua() -> None:
 	if not _CUA_AVAILABLE:
 		raise CuaUnavailableError(
-			f"cua Python package is not installed: {_CUA_IMPORT_ERROR}. Install with 'pip install cua'."
+			f"cua Python package is not usable: {_CUA_IMPORT_ERROR}. Install the pinned stack: {INSTALL_COMMAND}"
 		)
 
 
@@ -427,6 +457,7 @@ class Daemon:
 				"cuaAvailable": _CUA_AVAILABLE,
 				"cuaVersion": _CUA_VERSION,
 				"cuaImportError": _CUA_IMPORT_ERROR,
+				"cuaIncompatible": _CUA_INCOMPATIBLE,
 				"pythonVersion": "%d.%d.%d" % sys.version_info[:3],
 			}
 		)
