@@ -165,6 +165,59 @@ result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [ste
 		},
 	);
 
+	it("#given a pop-up that takes the pressed item only a few reads later, as AppKit does after the menu's closing flash #when set_value picks it and a check follows #then the pick waits for the menu to close and the check sees the item", async () => {
+		// given
+		const source = `${ACT}
+menu = El("AXMenu", El("AXMenuItem", AXTitle="Low"), El("AXMenuItem", AXTitle="High"))
+priority.on_press = lambda: priority.children.append(menu)
+reads = []
+plain_read = ax.read
+
+def read(element, attributes=daemon.ax_api.ATTRIBUTES):
+	if element is priority and "AXChildren" in attributes and events[-1:] == [["perform", "High", "AXPress"]]:
+		reads.append(1)
+		if len(reads) == 3:
+			priority.attributes["AXValue"] = "High"
+			priority.children.clear()
+	return plain_read(element, attributes)
+
+ax.read = read
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "id": "e4", "action": "set_value", "value": "high"},
+	{"do": "expect", "role": "AXPopUpButton", "value": "High"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}print(json.dumps([step["ok"] for step in result["steps"]]))\n`);
+		// then
+		expect(result).toEqual([true, true]);
+	});
+
+	it("#given a pop-up whose menu stays open after its item is pressed #when set_value picks it #then the menu is cancelled and the step fails saying so", async () => {
+		// given
+		const source = `${ACT}
+daemon.action_batch.ax_actions.MENU_WAIT_S = 0.05
+menu = El("AXMenu", El("AXMenuItem", AXTitle="High"), on_cancel=lambda: priority.children.clear())
+priority.on_press = lambda: priority.children.append(menu)
+run(test_daemon.handle_ui_tree(localhost))
+result = act({"id": "e4", "action": "set_value", "value": "High"})
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"events": events, "step": result["steps"][0]}))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			events: [
+				["perform", "Priority", "AXPress"],
+				["perform", "High", "AXPress"],
+				["perform", "AXMenu", "AXCancel"],
+			],
+			step: { ok: false, ms: expect.any(Number), error: expect.stringContaining("kept its menu open") },
+		});
+	});
+
 	it.each([
 		{ value: "off", events: [["perform", "Remember me", "AXPress"]] },
 		{ value: "on", events: [] },

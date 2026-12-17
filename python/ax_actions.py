@@ -8,6 +8,7 @@ on a row act on its editable cell. No action moves the pointer or types, so they
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -25,7 +26,8 @@ PICK_ROLES: Final = frozenset({"AXPopUpButton", "AXMenuButton"})
 # A row's editable cell is looked for in at most this many reads.
 FIELD_READS: Final = 24
 # AppKit tracks a pop-up's menu inside the press, so the press may not answer until the menu closes: give up on the
-# answer quickly and look for the opened menu instead.
+# answer quickly and look for the opened menu instead. Pressing an item answers at once too, but the app takes the
+# choice only after the menu's closing flash, a few hundred milliseconds later.
 MENU_OPEN_TIMEOUT_S: Final = 0.25
 MENU_WAIT_S: Final = 1.0
 MENU_POLL_S: Final = 0.05
@@ -130,7 +132,7 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 	except AxCallError as error:
 		if error.code != CANNOT_COMPLETE:
 			raise
-	menu = _opened_menu(api, node.element, waiting)
+	menu = _poll(waiting, lambda: _child_menu(api, node.element))
 	if menu is None:
 		raise ElementError(f"Pressing {shown} opened no menu; press it, then press the item from cua_ui_tree.")
 	items = _menu_items(api, menu)
@@ -144,18 +146,37 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 		raise ElementError(f"{shown} has no single item {ax_tree.quote(value)}; its items are {titles}.")
 	item, title = chosen[0]
 	api.perform(item, "AXPress")
+	return _chosen(api, node, menu, title, waiting)
+
+
+def _chosen(api: Api, node: ax_tree.Node, menu: Any, title: str, waiting: Waiting) -> str:
+	"""Say the item is picked once its menu has closed and, for a pop-up, the pop-up shows it."""
+	shown = ax_tree.label(node)
+	if not _poll(waiting, lambda: _child_menu(api, node.element) is None):
+		# Already closed if it shut since the last look: the element is gone then.
+		with contextlib.suppress(AxCallError):
+			api.perform(menu, "AXCancel")
+		raise ElementError(f"{shown} kept its menu open after {ax_tree.quote(title)} was pressed; it was closed unchosen.")
+	if node.role == "AXPopUpButton":
+		now = str(api.read(node.element, ("AXValue",)).get("AXValue", ""))
+		if now.casefold() != title.casefold():
+			raise ElementError(f"{ax_tree.quote(title)} was pressed, but {shown} shows {ax_tree.quote(now)}.")
 	return f"Picked {ax_tree.quote(title)} in {shown}."
 
 
-def _opened_menu(api: Api, element: Any, waiting: Waiting) -> Any | None:
+def _poll(waiting: Waiting, probe: Callable[[], Any]) -> Any:
+	"""Ask probe until it answers something true or MENU_WAIT_S passes; its last answer."""
 	deadline = waiting.now() + MENU_WAIT_S
-	while True:
-		for child in api.read(element, ("AXChildren",)).get("AXChildren", []):
-			if api.read(child, ("AXRole",)).get("AXRole") == "AXMenu":
-				return child
-		if waiting.now() >= deadline:
-			return None
+	while not (answer := probe()) and waiting.now() < deadline:
 		waiting.sleep(MENU_POLL_S)
+	return answer
+
+
+def _child_menu(api: Api, element: Any) -> Any | None:
+	for child in api.read(element, ("AXChildren",)).get("AXChildren", []):
+		if api.read(child, ("AXRole",)).get("AXRole") == "AXMenu":
+			return child
+	return None
 
 
 def _menu_items(api: Api, menu: Any) -> list[tuple[Any, str]]:
