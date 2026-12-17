@@ -24,6 +24,7 @@ import sys
 import threading
 import traceback
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from types import ModuleType
 from typing import Any
 
@@ -345,6 +346,8 @@ class Daemon:
 			)
 		target = await self._resolve_target(params)
 		request = ax_session.TreeRequest.parse(params)
+		if request.app is None and request.named_in is not None:
+			request = replace(request, app=await asyncio.to_thread(self._ax.named_app, request.named_in))
 		front = await self._desk(params).front_app(request.app)
 		geometry = await self._ax_geometry(target)
 		snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
@@ -354,6 +357,15 @@ class Daemon:
 			snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
 		tree = self._ax.tree(request, snapshot)
 		return tree if front is None else {**tree, "front": front}
+
+	async def handle_warm(self, params: dict[str, Any]) -> dict[str, Any]:
+		"""Get the host's first accessibility read ready without reading a tree: its connection, the accessibility API
+		and the screenshot elements are placed in, which that read would otherwise wait for. A sandbox needs nothing."""
+		if params.get("target_kind") == "localhost":
+			target = await self._resolve_target(params)
+			await asyncio.to_thread(lambda: self._ax.api)
+			await self._ax_geometry(target)
+		return {"ok": True}
 
 	async def handle_batch(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)

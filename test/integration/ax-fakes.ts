@@ -44,6 +44,7 @@ class FakeAx:
 		self.pending = []
 		self.front = 42
 		self.under = daemon.ax_api.ScreenWindow(42, "BenchLab", 0, (0.0, 0.0, 2560.0, 1662.0))
+		self.apps_with_windows = {"BenchLab": 42}
 
 	def later(self, reads, change):
 		self.pending.append([reads, change])
@@ -66,6 +67,9 @@ class FakeAx:
 
 	def frontmost(self):
 		return self.front
+
+	def apps(self):
+		return dict(self.apps_with_windows)
 
 	def window_at(self, x, y):
 		return self.under

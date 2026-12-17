@@ -23,6 +23,7 @@ function makeClient(): CuaClient {
 		scroll: vi.fn(async () => ({ kind: "none" as const, front: undefined })),
 		shell: vi.fn(),
 		uiTree: vi.fn(),
+		warm: vi.fn(),
 		batch: vi.fn(),
 	} as CuaClient;
 }

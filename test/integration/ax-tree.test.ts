@@ -247,6 +247,59 @@ result = run(test_daemon.handle_ui_tree({**localhost, "max_nodes": 6}))
 		]);
 	});
 
+	it.each([
+		{
+			case: "names one app with a window",
+			prompt: "BenchLab is already open on your Mac.",
+			app: "BenchLab",
+			front: true,
+		},
+		{ case: "names no app", prompt: "Reorder the list, then press Done.", app: null, front: false },
+		{ case: "names two apps", prompt: "Copy the list from Finder into BenchLab.", app: null, front: false },
+		{ case: "names an app in lower case only", prompt: "Fill in the benchlab form.", app: null, front: false },
+		{ case: "names an app inside a longer word", prompt: "Open BenchLabs.", app: null, front: false },
+	])(
+		"#given another app in front and a prompt that $case #when the tree is read for that prompt #then only an app it names once as a word is read, brought to the front and acted in next",
+		async ({ prompt, app, front }) => {
+			// given
+			const source = `${FORM}
+ax.front = 7
+ax.apps_with_windows = {"Finder": 7, "BenchLab": 42, "BenchSentinel": 9}
+result = run(test_daemon.handle_ui_tree({**localhost, "named_in": ${JSON.stringify(prompt)}}))
+`;
+			// when
+			const result = await runPythonSnippet(
+				`${source}print(json.dumps({"app": test_daemon._ax.app, "front": "front" in result, "activated": events}))\n`,
+			);
+			// then
+			expect(result).toEqual({ app, front, activated: front ? [["activate", 42, null]] : [] });
+		},
+	);
+
+	it.each([
+		{ target: "the host", params: "localhost", loads: ["load"] },
+		{ target: "a sandbox", params: '{"target_kind": "sandbox", "target_name": "vm"}', loads: [] },
+	])(
+		"#given $target #when the daemon warms it #then only the host's accessibility is loaded, and no tree is read",
+		async ({ params, loads }) => {
+			// given
+			const source = `${FORM}
+loads = []
+def load():
+	loads.append("load")
+	return ax
+test_daemon._ax = daemon.ax_session.AxSession(load)
+warmed = run(test_daemon.handle_warm(${params}))
+`;
+			// when
+			const result = await runPythonSnippet(
+				`${source}print(json.dumps({"warmed": warmed, "loads": loads, "revision": test_daemon._ax.revision}))\n`,
+			);
+			// then
+			expect(result).toEqual({ warmed: { ok: true }, loads, revision: null });
+		},
+	);
+
 	it("#given a sandbox target or a host other than macOS #when the tree is asked for #then accessibility is reported unavailable", async () => {
 		// given
 		const source = `${FORM}

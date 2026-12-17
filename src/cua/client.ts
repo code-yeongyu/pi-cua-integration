@@ -77,11 +77,16 @@ export interface CuaClient {
 		target: Target,
 		input: {
 			readonly app?: string | undefined;
+			/** Without app: read the one app with a window that this text (a task's prompt) names, else the frontmost. */
+			readonly namedIn?: string | undefined;
 			readonly query?: string | undefined;
 			readonly since?: number | undefined;
 			readonly maxNodes?: number | undefined;
+			readonly timeoutMs?: number | undefined;
 		},
 	): Promise<UiTree>;
+	/** Get the host's first accessibility read ready without reading a tree. */
+	warm(target: Target, timeoutMs: number): Promise<void>;
 	batch(
 		target: Target,
 		input: {
@@ -167,14 +172,22 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 		},
 		async uiTree(target, input) {
 			return decodeUiTree(
-				await daemon.call("ui_tree", {
-					...encodeTarget(target),
-					app: input.app,
-					query: input.query,
-					since: input.since,
-					max_nodes: input.maxNodes,
-				}),
+				await daemon.call(
+					"ui_tree",
+					{
+						...encodeTarget(target),
+						app: input.app,
+						named_in: input.namedIn,
+						query: input.query,
+						since: input.since,
+						max_nodes: input.maxNodes,
+					},
+					input.timeoutMs,
+				),
 			);
+		},
+		async warm(target, timeoutMs) {
+			await daemon.call("warm", encodeTarget(target), timeoutMs);
 		},
 		async batch(target, input) {
 			const params = {

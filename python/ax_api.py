@@ -117,6 +117,8 @@ class Api(Protocol):
 
 	def scope(self, app: str | None) -> Scope: ...
 
+	def apps(self) -> dict[str, int]: ...
+
 	def read(self, element: Any, attributes: Sequence[str] = ATTRIBUTES) -> dict[str, Any]: ...
 
 	def perform(self, element: Any, action: str, timeout_s: float | None = None) -> None: ...
@@ -244,6 +246,13 @@ class MacAccessibility:
 			self.perform(window, "AXRaise")
 		self.set(app, "AXFrontmost", True)
 
+	def apps(self) -> dict[str, int]:
+		"""The apps with a normal window, by name with their pids: those on screen front to back, then the rest."""
+		owners: dict[str, int] = {}
+		for window in self._windows(on_screen=True) + self._windows(on_screen=False):
+			owners.setdefault(str(window.get("kCGWindowOwnerName", "")), int(window["kCGWindowOwnerPID"]))
+		return owners
+
 	def _decode(self, value: Any) -> Any:
 		"""Plain values for points, sizes, strings and lists; None for an error value, which marks a missing one."""
 		ax = self._ax
@@ -281,9 +290,7 @@ class MacAccessibility:
 		return None
 
 	def _pid_named(self, app: str) -> int:
-		owners: dict[str, int] = {}
-		for window in self._windows(on_screen=True) + self._windows(on_screen=False):
-			owners.setdefault(str(window.get("kCGWindowOwnerName", "")), int(window["kCGWindowOwnerPID"]))
+		owners = self.apps()
 		wanted = app.casefold()
 		for matches in (
 			{pid for owner, pid in owners.items() if owner.casefold() == wanted},

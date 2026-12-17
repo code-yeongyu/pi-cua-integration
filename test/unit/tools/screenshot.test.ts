@@ -23,6 +23,7 @@ function clientReturning(screenshot: ScreenshotResult): CuaClient {
 		scroll: vi.fn(),
 		shell: vi.fn(),
 		uiTree: vi.fn(),
+		warm: vi.fn(),
 		batch: vi.fn(),
 	};
 }

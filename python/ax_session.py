@@ -7,6 +7,7 @@ action can check that an element still has the role and name it was listed with 
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -26,12 +27,14 @@ SPARSE_SETTLE_S: Final = 0.25
 
 @dataclass(frozen=True, slots=True)
 class TreeRequest:
-	"""A cua_ui_tree call: whose window, which lines, and how much of it to read."""
+	"""A cua_ui_tree call: whose window, which lines, and how much of it to read. Without app, named_in (a task's
+	prompt) picks the one app with a window that it names; else the frontmost app's window is read."""
 
 	app: str | None
 	query: str | None
 	since: int | None
 	limits: ax_walk.Limits
+	named_in: str | None
 
 	@classmethod
 	def parse(cls, params: Mapping[str, Any]) -> TreeRequest:
@@ -43,6 +46,7 @@ class TreeRequest:
 			query=text_param(params.get("query")),
 			since=None if since is None else int(since),
 			limits=ax_walk.Limits() if max_nodes is None else ax_walk.Limits(nodes=int(max_nodes)),
+			named_in=text_param(params.get("named_in")),
 		)
 
 
@@ -170,6 +174,15 @@ class AxSession:
 		api = self.api
 		with api.pool():
 			return api.scope(app)
+
+	def named_app(self, text: str) -> str | None:
+		"""The one app with a window whose name the text has as a word of its own, case and all, as BenchLab in
+		"BenchLab is open"; None when it names none or several."""
+		api = self.api
+		with api.pool():
+			apps = api.apps()
+		named = [app for app in apps if app and re.search(rf"(?<![^\W_]){re.escape(app)}(?![^\W_])", text)]
+		return named[0] if len(named) == 1 else None
 
 	def _find(self, api: Api, selector: ax_tree.Selector, app: str | None) -> list[ax_tree.Node]:
 		scope = api.scope(app)
