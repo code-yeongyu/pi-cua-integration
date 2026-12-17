@@ -45,7 +45,10 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
 ```
 
 - `[e6]` is the id for `cua_batch` and `cua_ax_act`. An element keeps its id
-  from one tree to the next.
+  from one tree to the next, also after a sheet hid it and when the app
+  rebuilt it, so keep using your ids after answering a sheet or saving. A
+  row keeps its id by its place: `expect e3 = Print slides` checks the first
+  row after a reorder.
 - `="Ada"` and `=on` are values. `help="..."` is the tooltip: read codes and
   hints there instead of hovering. Icons are listed by their description,
   and unlabelled window buttons by what they are (`"close button"`).
@@ -85,7 +88,7 @@ cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"
 | `reorder e2 Print slides, Send invites` | Drag a list's rows into this order (below) |
 | `wait "Saved"`, `wait e9 gone`, `wait e3 = Done`, `wait sheet 5s` | Wait for an element, for it to go, for a value (default 3s, at most 15s) |
 | `wait screen` | Wait for the screen to change after the last action |
-| `expect e3 = Ada`, `expect "Error" gone` | Check a value, or that nothing matches |
+| `expect e3 = Ada`, `expect "Error" gone` | Check what an element shows (a field's value; a row's, button's or text's name), or that nothing matches |
 | `click 120,340`, `click 120,340 right x2 cmd` | Pixel steps in the latest screenshot; a click may add `right` or `middle`, `x2` or `x3`, and keys to hold |
 | `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` | Hover, drag, scroll (`dy`, negative is down, or `dx,dy`) |
 | `type hello world`, `key cmd+s`, `key Tab Return` | Type text; press one chord or several |
@@ -129,10 +132,12 @@ task asked for in the answer.
 
 On a macOS host, a sheet or alert that comes up stops the batch before its
 next step, unless that step names an element in it (`wait sheet`, a
-`press "Don't Save"`). The result says what the dialog asks and lists it
-with ids, so the next call answers it. When you expect one, such as an
-access prompt or a "save changes?" sheet on every switch, answer it in the
-batch:
+`press "Don't Save"`). The result's first line names the `ondialog` line
+that answers it, and the result lists the dialog with ids: answer it first
+in your next batch and go on there. If the task mentions a prompt,
+permission request, or unsaved-changes question (an access prompt, a
+"save changes?" sheet on every switch), add the answer to the batch before
+it appears:
 
 ```text
 ondialog Don't Allow
@@ -140,8 +145,9 @@ ondialog Don't Allow
 
 or several names, `ondialog Save, OK`: the first one the dialog offers is
 pressed each time such a dialog comes up, and the step it followed says
-`Then answered ...`. Names match in any case, and straight quotes match the
-curly ones apps show.
+`Then answered ...`. A dialog already open when the batch starts is
+answered first, unless the first step names an element in it. Names match
+in any case, and straight quotes match the curly ones apps show.
 
 ## Reorder a list in one batch
 
