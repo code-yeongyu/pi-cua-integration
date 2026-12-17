@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CuaActionSkippedError, CuaScriptError } from "../../../src/cua/errors.js";
 import { ActionGuard } from "../../../src/tools/action-guard.js";
+import { parseScript } from "../../../src/tools/batch-script.js";
 import { fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 
 const TREE = { text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed', revision: 2 };
@@ -241,13 +242,14 @@ describe("cua_batch", () => {
 		expect(calls.map((call) => call.method)).toEqual(["batch"]);
 	});
 
-	it("#given onDialog and a step that brought its app to the front and answered a dialog #when the batch runs #then the rule reaches the daemon as a list and the step's line says both", async () => {
+	it("#given onDialog and a first step before which a dialog was answered, which brought its app to the front and answered another #when the batch runs #then the rule reaches the daemon as a list and the step's line says all three in order", async () => {
 		// given
 		const step = {
 			ok: true,
 			ms: 70,
 			detail: 'Pressed AXButton "Next".',
 			front: "Brought BenchLab to the front first.",
+			before: ['answered a sheet "Allow Contacts?" with "Don\'t Allow"'],
 			answered: ['answered a sheet "Allow Photos?" with "Don\'t Allow"'],
 		};
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [step], tree: TREE }));
@@ -263,11 +265,40 @@ describe("cua_batch", () => {
 			{
 				type: "text",
 				text: expect.stringContaining(
-					'1. Pressed AXButton "Next". Brought BenchLab to the front first. Then answered a sheet "Allow Photos?" with "Don\'t Allow".',
+					'1. First answered a sheet "Allow Contacts?" with "Don\'t Allow". Pressed AXButton "Next". Brought BenchLab to the front first. Then answered a sheet "Allow Photos?" with "Don\'t Allow".',
 				),
 			},
 		]);
 	});
+
+	it.each([
+		{ dialog: "a permission request", answers: ["Don\u2019t Allow"], lines: [["Don't Allow"]] },
+		{
+			dialog: "a question with three buttons",
+			answers: ["Save", "Don\u2019t Save", "Cancel"],
+			lines: [["Save"], ["Don't Save"], ["Cancel"]],
+		},
+		{ dialog: "a button whose name has a comma", answers: ["Yes, delete"], lines: [["Yes, delete"]] },
+	])(
+		"#given a batch stopped by $dialog #when its result is read #then its first line names each ondialog line that answers it, as a script reads that line",
+		async ({ answers, lines }) => {
+			// given
+			const steps = [
+				{ ok: true, ms: 4, detail: 'Pressed AXButton "Next".' },
+				{ ok: false, ms: 0, error: "Not run: a sheet came up after step 1; answer it first in the next batch." },
+			];
+			const { daemon } = fakeDaemon(() => ({ steps, tree: TREE, dialog: "a sheet", dialog_answers: answers }));
+			const tools = localhostTools(daemon, new ActionGuard());
+			// when
+			const result = await run(tools, "cua_batch", { script: "press e1; wait e2" });
+			// then
+			const first = textOf(result).split("\n")[0] ?? "";
+			const named = [...first.matchAll(/`([^`]+)`/g)].map(
+				(line) => parseScript(`${line[1]}; press e1`).onDialog?.press,
+			);
+			expect(named).toEqual(lines);
+		},
+	);
 
 	it("#given a batch that answers with a settled screenshot #when it runs #then the image leads the result", async () => {
 		// given

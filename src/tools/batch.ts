@@ -3,7 +3,7 @@ import { type Static, Type } from "typebox";
 import type { BatchStep, OnDialog } from "../cua/batch.js";
 import type { CuaClient } from "../cua/client.js";
 import { CuaScriptError } from "../cua/errors.js";
-import type { StepOutcome } from "../cua/responses.js";
+import type { BatchResult, StepOutcome } from "../cua/responses.js";
 import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
@@ -57,6 +57,10 @@ export const BatchParams = Type.Object(
 
 export type BatchInput = Static<typeof BatchParams>;
 
+/** How a batch answers a dialog the task announces, as this tool's description and the cua system section teach it. */
+export const DIALOG_ADVICE =
+	"If the task mentions a prompt, permission request, or unsaved-changes question, add `ondialog <answer>` to the batch before it appears.";
+
 const DESCRIPTION = `Run up to 32 steps in one call, in order; it stops at the first that fails or whose check misses, and answers with one line per step, then what changed in the accessibility tree and/or a screenshot. Write the steps as script, one per line or separated by ';':
 set e6 9; pick e8 Medium; press e2   (ids from cua_ui_tree; set: a field's text, the pop-up item, on/off, a number)
 focus e4; menu e5; select e30   (keyboard focus, context menu, select a table row)
@@ -68,7 +72,7 @@ click 120,340; click 120,340 right x2 cmd; move 50,50; drag 10,10 200,200; scrol
 type hello world; key cmd+s; key Tab Return
 app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read; a screenshot at the end; buttons that answer each sheet or alert)
 done Saved the form   (ends the batch that finishes the task, after expect checks: when every step passes, the run ends with this answer)
-Finish in the batch that completes the task: end it with expect checks and done; its text is your final reply, so a required final word goes there (done DONE), and no reply follows. If the task says a prompt, alert or sheet will appear, answer it in the same batch with ondialog.
+Finish in the batch that completes the task: end it with expect checks and done; its text is your final reply, so a required final word goes there (done DONE), and no reply follows. ${DIALOG_ADVICE}
 A value runs to the end of its step; quote it to keep a ';'. On the macOS host a click, hover, drag or element step first brings its app to the front unless localhost.background is set, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
 
 export function createBatchTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
@@ -88,7 +92,7 @@ export function createBatchTool(manager: SandboxManager, client: CuaClient, guar
 					guard.fail("cua_batch", `its step ${failed + 1} failed`);
 				}
 				const passed = failed < 0 && result.steps.length === batch.steps.length;
-				return finish(batch.done, passed, describeRun(batch.steps, result.steps), result);
+				return finish(batch.done, passed, describeRun(batch.steps, result), result);
 			});
 		},
 	});
@@ -133,21 +137,45 @@ function once<T>(name: string, param: T | undefined, line: T | undefined): T | u
 	return param ?? line;
 }
 
-function describeRun(steps: ReadonlyArray<BatchStep>, outcomes: ReadonlyArray<StepOutcome>): string[] {
+/** One line per step that ran, led by how the batch ended and, when a dialog is left open, the ondialog line to add. */
+function describeRun(steps: ReadonlyArray<BatchStep>, result: BatchResult): string[] {
 	const lines = steps.flatMap((step, index) => {
-		const outcome = outcomes[index];
+		const outcome = result.steps[index];
 		return outcome === undefined ? [] : [`${index + 1}. ${describeOutcome(step, outcome)}`];
 	});
-	const failed = outcomes.findIndex((outcome) => !outcome.ok);
+	const failed = result.steps.findIndex((outcome) => !outcome.ok);
+	const advice = dialogAdvice(result.dialogAnswers);
 	if (failed < 0) {
-		return [`Ran all ${steps.length} steps.`, ...lines];
+		return [
+			`Ran all ${steps.length} steps${advice === undefined ? "." : `, then a dialog came up: ${advice}`}`,
+			...lines,
+		];
 	}
 	const skipped = steps.length - failed - 1;
 	const rest = skipped > 0 ? [`The last ${skipped} step${skipped === 1 ? " was" : "s were"} not run.`] : [];
-	return [`Stopped at step ${failed + 1} of ${steps.length}.`, ...lines, ...rest];
+	const stopped = `Stopped at step ${failed + 1} of ${steps.length}`;
+	return [advice === undefined ? `${stopped}.` : `${stopped} by a dialog: ${advice}`, ...lines, ...rest];
 }
 
-/** A passed step's line says what it did (else names it), a failed step's names it and why; then what else happened. */
+/** The ondialog line that answers the dialog left open, or the lines to choose from when it is not a permission request. */
+function dialogAdvice(answers: ReadonlyArray<string>): string | undefined {
+	const lines = answers.map((name) => `\`ondialog ${scriptName(name)}\``);
+	if (lines.length === 0) {
+		return undefined;
+	}
+	return `add ${lines.length === 1 ? lines.join("") : `one of ${lines.join(", ")}`} to the batch before it appears.`;
+}
+
+/** A button name as a script line names it: with straight quotes, and quoted when a comma or ';' would cut it. */
+function scriptName(name: string): string {
+	const plain = name.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+	return /[,;]|^["']/.test(plain) ? JSON.stringify(plain) : plain;
+}
+
+/**
+ * A passed step's line says what it did (else names it), a failed step's names it and why; a dialog on_dialog answered
+ * before the first step comes first, what else happened after.
+ */
 function describeOutcome(step: BatchStep, outcome: StepOutcome): string {
 	const said = outcome.ok
 		? (outcome.detail ?? `${describeStep(step)}: ok`)
@@ -155,5 +183,5 @@ function describeOutcome(step: BatchStep, outcome: StepOutcome): string {
 	const notes = [outcome.front, ...outcome.answered.map((answer) => `Then ${answer}.`)].filter(
 		(note): note is string => note !== undefined,
 	);
-	return [said, ...notes].join(" ");
+	return [...outcome.before.map((answer) => `First ${answer}.`), said, ...notes].join(" ");
 }

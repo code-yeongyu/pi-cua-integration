@@ -16,8 +16,8 @@ from typing import Any, Final
 
 from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
 from .ax_session import AxSession, Snapshot
-from .batch_dialogs import Watch
-from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen, named
+from .batch_dialogs import Dialog, Watch
+from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen, named, planned
 from .host_input import HostInput
 from .input_actions import Kind, assert_never
 from .screen_geometry import Geometry
@@ -58,7 +58,7 @@ class Outcome:
 	screen: Settled | Look | None
 	tree: dict[str, Any] | None
 	errors: dict[str, str]
-	dialog: str | None = None
+	dialog: Dialog | None = None
 
 
 async def run(plan: Plan, host: Host) -> Outcome:
@@ -68,8 +68,9 @@ async def run(plan: Plan, host: Host) -> Outcome:
 	waited: Settled | None = None
 	before, since = host.session.latest, host.session.revision
 	watch = None if host.desk is None else Watch(host.session, host.app, plan.rule, host.clock)
-	if watch is not None and not await watch.start():
+	if watch is not None and not await watch.start(planned(plan.steps[:1])):
 		watch = None
+	first = [] if watch is None else watch.take()
 	for index, step in enumerate(plan.steps):
 		started = host.clock.now()
 		entry: dict[str, Any] = {"ok": True}
@@ -100,7 +101,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 		entry["ms"] = round((host.clock.now() - started) * 1000)
 		log.append(entry)
 		if entry["ok"] and watch is not None and _acts(step):
-			await watch.after_step(_planned(plan.steps[index + 1 : index + 2]))
+			await watch.after_step(planned(plan.steps[index + 1 : index + 2]))
 		if watch is not None and (answered := watch.take()):
 			entry["answered"] = answered
 		if not entry["ok"]:
@@ -108,10 +109,12 @@ async def run(plan: Plan, host: Host) -> Outcome:
 		if watch is not None and watch.open is not None:
 			if index + 1 < len(plan.steps):
 				reason = f"{watch.open.describe()} came up after step {index + 1}"
-				log.append({"ok": False, "ms": 0, "error": f"Not run: {reason}; answer it with cua_ax_act, or pass onDialog."})
+				log.append({"ok": False, "ms": 0, "error": f"Not run: {reason}; answer it first in the next batch."})
 			break
+	if first:
+		log[0]["before"] = first
 	failed = not log[-1]["ok"]
-	outcome = Outcome(log, None, None, {}, None if watch is None or watch.open is None else watch.open.describe())
+	outcome = Outcome(log, None, None, {}, None if watch is None else watch.open)
 	if plan.screenshot:
 		ended_waiting = not failed and isinstance(plan.steps[len(log) - 1], WaitScreen)
 		outcome = await _observe_screen(outcome, host, None if failed else base, waited if ended_waiting else None)
@@ -153,27 +156,6 @@ def _acts(step: Step) -> bool:
 			return False
 		case unreachable:
 			assert_never(unreachable)
-
-
-def _planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
-	"""The elements the next step names: a dialog that shows one of them is the one the steps planned for."""
-	for step in following:
-		match step:
-			case (
-				AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector))
-				| Reorder(request=list_reorder.ReorderRequest(target=ax_tree.Selector() as selector))
-			):
-				return selector
-			case (
-				WaitFor(selector=selector, gone=False, element_id=None)
-				| Expect(selector=selector, gone=False, element_id=None)
-			):
-				return selector
-			case AxAct() | Reorder() | WaitFor() | Expect() | Input() | WaitScreen():
-				return None
-			case unreachable:
-				assert_never(unreachable)
-	return None
 
 
 async def _look_before(plan: Plan, index: int, host: Host, *, steady: bool) -> Look | None:

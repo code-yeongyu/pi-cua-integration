@@ -5,6 +5,7 @@ After a step that acts on the app, the batch gives the app GRACE_MS to show a di
 window. A sheet or dialog that was not open before is planned for when the next step names an element in it.
 Otherwise on_dialog presses the first of its button names the dialog offers, waits for the dialog to close and the
 batch goes on; without a rule or a matching button the dialog stays open and the batch stops before the next step.
+A dialog already open when the batch starts is answered the same way, but one no rule answers does not stop it.
 """
 
 from __future__ import annotations
@@ -24,6 +25,9 @@ CLOSE_WAIT_MS: Final = 2000
 CLOSE_POLL_MS: Final = 50
 MAX_ANSWERS: Final = 8
 MAX_NAMES: Final = 8
+# A macOS permission request offers exactly two buttons: "Don't Allow", and "Allow" or "OK".
+DENY: Final = "don't allow"
+PERMISSION_PAIRS: Final = (frozenset({DENY, "allow"}), frozenset({DENY, "ok"}))
 # Looking can meet no accessibility, an app that quit or closed its window, or one too busy to answer. None of them
 # shows a dialog, and a step that needs the window reports the reason itself.
 _UNSEEN: Final = (AxUnavailableError, AxCallError, AppNotFoundError, NoWindowError)
@@ -65,6 +69,14 @@ class Dialog:
 		offers = ", ".join(ax_tree.quote(button.name) for button in self.buttons if button.name)
 		return self.named() + (f" with the buttons {offers}" if offers else "")
 
+	def answers(self) -> tuple[str, ...]:
+		"""The button names on_dialog could answer it with: of a permission request only the one that denies it, which a
+		careful batch names before the request comes up; of any other dialog every button it offers."""
+		names = tuple(button.name for button in self.buttons if button.name and "disabled" not in button.flags)
+		if len(names) == 2 and frozenset(map(ax_tree.fold, names)) in PERMISSION_PAIRS:
+			return tuple(name for name in names if ax_tree.fold(name) == DENY)
+		return names
+
 
 class Watch:
 	"""The dialogs one batch has met. Those open at its start or planned for are known; others are answered or open."""
@@ -79,16 +91,20 @@ class Watch:
 		self._answered: list[str] = []
 		self.open: Dialog | None = None
 
-	async def start(self) -> bool:
-		"""Know the dialog open at the start; False when this host's accessibility cannot be read at all."""
+	async def start(self, planned: ax_tree.Selector | None) -> bool:
+		"""Answer the dialog open at the start as look does, planned for when the first step names an element in it; one
+		the rule does not answer is known instead of open. False when this host's accessibility cannot be read at all."""
 		try:
 			scope = await asyncio.to_thread(self._session.peek, self._app)
 		except AxUnavailableError:
 			return False
 		except _UNSEEN:
 			return True
-		if scope.dialog is not None:
+		if scope.dialog is not None and self._rule is None:
 			self._known.append(scope.dialog)
+		elif scope.dialog is not None and (left := await self.look(planned)) is not None:
+			self._known.append(left.element)
+			self.open = None
 		return True
 
 	async def after_step(self, planned: ax_tree.Selector | None) -> Dialog | None:

@@ -47,12 +47,14 @@ export interface UiTree {
 
 /**
  * How one batch step went: detail says what an accessibility step did or found, front that its app was brought to the
- * front first, and answered which dialogs on_dialog answered after it.
+ * front first, before which dialog open when the batch started on_dialog answered first, and answered which dialogs
+ * on_dialog answered after it.
  */
-export type StepOutcome = { readonly front: string | undefined; readonly answered: ReadonlyArray<string> } & (
-	| { readonly ok: true; readonly detail: string | undefined }
-	| { readonly ok: false; readonly error: string }
-);
+export type StepOutcome = {
+	readonly front: string | undefined;
+	readonly before: ReadonlyArray<string>;
+	readonly answered: ReadonlyArray<string>;
+} & ({ readonly ok: true; readonly detail: string | undefined } | { readonly ok: false; readonly error: string });
 
 /** The screen at the end of a batch: settled after its last action, taken as it was, or none. */
 export type BatchScreen =
@@ -61,13 +63,17 @@ export type BatchScreen =
 	| { readonly kind: "captured"; readonly screenshot: ScreenshotResult }
 	| { readonly kind: "failed"; readonly error: string };
 
-/** A batch's steps that ran, in order, what the tree and the screen showed at its end, and a dialog left open. */
+/**
+ * A batch's steps that ran, in order, what the tree and the screen showed at its end, and a dialog left open with the
+ * button names on_dialog could answer it with (of a permission request, only the one that denies it).
+ */
 export interface BatchResult {
 	readonly steps: ReadonlyArray<StepOutcome>;
 	readonly tree: UiTree | undefined;
 	readonly treeError: string | undefined;
 	readonly screen: BatchScreen;
 	readonly dialog: string | undefined;
+	readonly dialogAnswers: ReadonlyArray<string>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -222,17 +228,19 @@ export function decodeBatchResult(value: unknown): BatchResult {
 		treeError: optionalString(record["tree_error"], "batch", "tree_error"),
 		screen: decodeBatchScreen(record),
 		dialog: optionalString(record["dialog"], "batch", "dialog"),
+		dialogAnswers: optionalStrings(record["dialog_answers"], "batch", "dialog_answers"),
 	};
 }
 
 function decodeStepOutcome(value: unknown): StepOutcome {
 	const step = expectRecord(value, "batch");
 	const front = optionalString(step["front"], "batch", "front");
+	const before = optionalStrings(step["before"], "batch", "before");
 	const answered = optionalStrings(step["answered"], "batch", "answered");
 	if (step["ok"] === true) {
-		return { ok: true, detail: optionalString(step["detail"], "batch", "detail"), front, answered };
+		return { ok: true, detail: optionalString(step["detail"], "batch", "detail"), front, before, answered };
 	}
-	return { ok: false, error: expectString(step["error"], "batch", "error"), front, answered };
+	return { ok: false, error: expectString(step["error"], "batch", "error"), front, before, answered };
 }
 
 function decodeBatchScreen(record: Record<string, unknown>): BatchScreen {

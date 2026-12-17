@@ -23,6 +23,17 @@ allow.on_press = answered
 run(test_daemon.handle_ui_tree(localhost))
 `;
 const ASKS = "\u201cBenchLab\u201d would like to access your Photos.";
+/** The form with a Close button that asks whether to save the changes first. */
+const SAVE_SHEET = `${FORM}
+close = El("AXButton", AXTitle="Close", AXPosition=(400.0, 320.0), AXSize=(80.0, 24.0))
+group.children.append(close)
+asks = El("AXStaticText", AXValue="Do you want to save the changes?", AXPosition=(320.0, 340.0), AXSize=(200.0, 20.0))
+titles = ["Save", "Don\\u2019t Save", "Cancel"]
+buttons = [El("AXButton", AXTitle=title, AXPosition=(320.0 + 90.0 * n, 400.0), AXSize=(80.0, 24.0)) for n, title in enumerate(titles)]
+sheet = El("AXSheet", asks, *buttons, AXDescription="alert", AXPosition=(300.0, 300.0), AXSize=(400.0, 200.0))
+close.on_press = lambda: window.children.append(sheet)
+run(test_daemon.handle_ui_tree(localhost))
+`;
 
 describe("batches of steps", () => {
 	it("#given a click, typing, a check that misses and a key #when the batch runs #then the steps run in order up to the check and the key is never pressed", async () => {
@@ -96,7 +107,7 @@ result = run(test_daemon.handle_batch({**localhost, "steps": [
 `;
 		// when
 		const result = await runPythonSnippet(`${source}
-print(json.dumps({"events": events, "steps": result["steps"], "tree": elements(result["tree"])}))
+print(json.dumps({"events": events, "steps": result["steps"], "answers": result["dialog_answers"], "tree": elements(result["tree"])}))
 `);
 		// then
 		expect(result).toEqual({
@@ -106,9 +117,10 @@ print(json.dumps({"events": events, "steps": result["steps"], "tree": elements(r
 				{
 					ok: false,
 					ms: 0,
-					error: `Not run: a sheet "${ASKS}" with the buttons "Don\u2019t Allow", "Allow" came up after step 1; answer it with cua_ax_act, or pass onDialog.`,
+					error: `Not run: a sheet "${ASKS}" with the buttons "Don\u2019t Allow", "Allow" came up after step 1; answer it first in the next batch.`,
 				},
 			],
+			answers: ["Don\u2019t Allow"],
 			tree: [
 				'[e8] AXSheet "alert" @250,200 200x100',
 				`[e9] AXStaticText "${ASKS}" @210,175 100x10`,
@@ -551,16 +563,78 @@ print(json.dumps([button, [[step["ok"], step.get("detail", step.get("error"))] f
 		]);
 	});
 
-	it("#given a press that raises a permission sheet as the last step #when the batch runs #then every step passes and the result names the dialog left open", async () => {
-		// given
-		const source = `${PERMISSION}
-result = run(test_daemon.handle_batch({**localhost, "steps": [{"do": "ax_act", "name": "Next", "action": "press"}]}))
+	it.each([
+		{
+			sheet: "a permission sheet",
+			fixture: PERMISSION,
+			button: "Next",
+			dialog: `a sheet "${ASKS}" with the buttons "Don\u2019t Allow", "Allow"`,
+			answers: ["Don\u2019t Allow"],
+		},
+		{
+			sheet: "a save sheet",
+			fixture: SAVE_SHEET,
+			button: "Close",
+			dialog: 'a sheet "Do you want to save the changes?" with the buttons "Save", "Don\u2019t Save", "Cancel"',
+			answers: ["Save", "Don\u2019t Save", "Cancel"],
+		},
+	])(
+		"#given a press that raises $sheet as the last step #when the batch runs #then every step passes and the result names the dialog left open and the buttons onDialog could answer it with, only the denying one of a permission request",
+		async ({ fixture, button, dialog, answers }) => {
+			// given
+			const source = `${fixture}
+result = run(test_daemon.handle_batch({**localhost, "steps": [{"do": "ax_act", "name": "${button}", "action": "press"}]}))
 `;
-		// when
-		const result = await runPythonSnippet(`${source}
-print(json.dumps([[step["ok"] for step in result["steps"]], result.get("dialog")]))
+			// when
+			const result = await runPythonSnippet(`${source}
+print(json.dumps([[step["ok"] for step in result["steps"]], result.get("dialog"), result.get("dialog_answers")]))
 `);
-		// then
-		expect(result).toEqual([[true], `a sheet "${ASKS}" with the buttons "Don\u2019t Allow", "Allow"`]);
-	});
+			// then
+			expect(result).toEqual([[true], dialog, answers]);
+		},
+	);
+
+	it.each([
+		{
+			case: "onDialog Don't Allow and a first step that names nothing in it",
+			rule: '"on_dialog": {"press": "Don\'t Allow"}, ',
+			first: '{"do": "wait_for", "name": "Step 2", "timeout_ms": 500}',
+			pressed: ["Don\u2019t Allow"],
+			before: [`answered a sheet "${ASKS}" with "Don\u2019t Allow"`],
+			ok: true,
+		},
+		{
+			case: "no onDialog",
+			rule: "",
+			first: '{"do": "wait_for", "name": "Step 2", "timeout_ms": 500}',
+			pressed: [],
+			before: null,
+			ok: false,
+		},
+		{
+			case: "onDialog Don't Allow and a first step that presses Allow in it",
+			rule: '"on_dialog": {"press": "Don\'t Allow"}, ',
+			first: '{"do": "ax_act", "name": "Allow", "role": "button", "action": "press"}',
+			pressed: ["Allow"],
+			before: null,
+			ok: true,
+		},
+	])(
+		"#given a permission sheet already open when a batch starts with $case #when the batch runs #then onDialog answers it before the first step only when that step names nothing in it",
+		async ({ rule, first, pressed, before, ok }) => {
+			// given
+			const source = `${PERMISSION}
+next_button.on_press()
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, ${rule}"steps": [${first}]}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+entry = result["steps"][0]
+print(json.dumps({"pressed": [event[1] for event in events if event[0] == "perform"], "before": entry.get("before"), "ok": entry["ok"]}))
+`);
+			// then
+			expect(result).toEqual({ pressed, before, ok });
+		},
+	);
 });

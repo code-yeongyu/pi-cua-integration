@@ -2,6 +2,7 @@ import type { CuaClient, Target } from "../cua/client.js";
 import { isDaemonFailure } from "../cua/errors.js";
 import type { BeforeAgentStartEvent, BeforeAgentStartEventResult } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
+import { DIALOG_ADVICE } from "../tools/batch.js";
 import { treeText } from "../tools/ui-tree.js";
 
 /** The custom message type of the accessibility tree a run starts with. */
@@ -21,8 +22,6 @@ const TREE_LINE =
 const BATCH_LINE = "Do each screen's work in one cua_batch script, and write no text between tool calls.";
 const DONE_LINE =
 	"Finish in the last cua_batch: check the outcome with expect steps, then end the script with `done <final reply>`. When these instructions ask you to finish by replying DONE (or another word or status), do that inside the last cua_batch as `done DONE`: the done line IS your final reply, so never send a separate final message after a batch that passed. When a step fails or a dialog stays open, the task goes on.";
-const DIALOG_LINE =
-	"When the task says a prompt, alert or sheet will appear, answer it in the same batch with ondialog.";
 
 export type AgentStartHandler = (
 	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,
@@ -60,7 +59,7 @@ export function createAgentStartHandler(options: AgentStartOptions): AgentStartH
 	const section = [
 		`<${CUA_SECTION_TAG}>`,
 		"Screen tasks with the cua tools:",
-		...[...(target === undefined ? [] : [TREE_LINE]), BATCH_LINE, DONE_LINE, ...(host ? [DIALOG_LINE] : [])].map(
+		...[...(target === undefined ? [] : [TREE_LINE]), BATCH_LINE, DONE_LINE, ...(host ? [DIALOG_ADVICE] : [])].map(
 			(line) => `- ${line}`,
 		),
 		`</${CUA_SECTION_TAG}>`,

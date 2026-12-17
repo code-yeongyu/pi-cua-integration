@@ -10,7 +10,7 @@ from . import ax_actions, ax_tree, list_reorder
 from .ax_api import AxUnavailableError
 from .ax_session import text_param
 from .batch_dialogs import Rule
-from .input_actions import Kind, Point
+from .input_actions import Kind, Point, assert_never
 
 MAX_STEPS: Final = 32
 WAIT_DEFAULT_MS: Final = 3000
@@ -70,6 +70,27 @@ def named(selector: ax_tree.Selector, element_id: str | None) -> str:
 
 Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect
 ACTIONS: Final = (Input, AxAct, Reorder)
+
+
+def planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
+	"""The elements the next step names: a dialog that shows one of them is the one the steps planned for."""
+	for step in following:
+		match step:
+			case (
+				AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector))
+				| Reorder(request=list_reorder.ReorderRequest(target=ax_tree.Selector() as selector))
+			):
+				return selector
+			case (
+				WaitFor(selector=selector, gone=False, element_id=None)
+				| Expect(selector=selector, gone=False, element_id=None)
+			):
+				return selector
+			case AxAct() | Reorder() | WaitFor() | Expect() | Input() | WaitScreen():
+				return None
+			case unreachable:
+				assert_never(unreachable)
+	return None
 
 
 @dataclass(frozen=True, slots=True)
