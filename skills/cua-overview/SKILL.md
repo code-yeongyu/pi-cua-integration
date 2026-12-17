@@ -54,7 +54,7 @@ or QEMU for full VMs. No account is required.
 | `cua_scroll`         | Scroll at coordinates                            |
 | `cua_ui_tree`        | List a window's controls and text (macOS host)   |
 | `cua_ax_act`         | Press, set, pick or select by id (macOS host)    |
-| `cua_batch`          | Run up to 32 steps: waits, checks, list reorders |
+| `cua_batch`          | Run a script of up to 32 steps, ending in done   |
 
 ## Quick recipes
 
@@ -65,9 +65,9 @@ or QEMU for full VMs. No account is required.
   cua_screenshot()
   cua_sandbox_stop({ name: "<returned-name>" })
   ```
-- **Drive several steps per turn:** every input tool returns a screenshot once the screen settles, so group the actions that work on one screen in one message and pass `screenshot: false` on all but the last (see `cua-control`).
-- **Fill a form on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` of `ax_act` steps by id (`set_value` for fields, pop-ups and checkboxes, `press` for buttons), with `onDialog` for a prompt you expect (e.g. `{ press: "Don't Allow" }`); it answers with what changed in the tree, and a dialog it did not expect stops it with the dialog's ids (see `cua-control`).
-- **Reorder a list on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` with a `reorder` step (the list's id and its rows' names top to bottom) and the step that confirms it, such as pressing Done; it drags the rows one at a time and checks each drop (see `cua-control`).
+- **Drive several steps per turn:** send the steps that work on one screen as one `cua_batch` script, such as `click 412,300; type ada; key Return`, and write no text between calls; every input tool also returns a screenshot once the screen settles (see `cua-control`).
+- **Fill a form on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` script by id (`set e3 Ada; pick e4 High; press e6`), with `ondialog Don't Allow` for a prompt you expect, `expect` checks, and `done <answer>` when it finishes the task, which ends the run once every step passed; it answers with what changed in the tree, and a dialog it did not expect stops it with the dialog's ids (see `cua-control`).
+- **Reorder a list on the macOS host:** `cua_ui_tree()` once, then one `cua_batch` script with a `reorder` step (`reorder e2 Print slides, Send invites`) and the step that confirms it, such as `press button "Done"`; it drags the rows one at a time and checks each drop (see `cua-control`).
 - **Multi-step drive yourself** (the main agent loop screenshots + clicks via `cua_screenshot` / `cua_click` / `cua_type`; no separate ComputerAgent sub-agent is shipped — delegate that flow to the [`cua-skill`](https://github.com/code-yeongyu/cua-skill) global skill, which documents the `cua do task` CLI for callers that want autonomous delegation).
 
 ## Companion skills

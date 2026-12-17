@@ -1,12 +1,12 @@
 ---
 name: cua-control
 description: |
-  How to drive the screen with the cua tools: read the macOS accessibility
-  tree with cua_ui_tree, act on named controls with cua_ax_act, run known
-  sequences with cua_batch (including reordering a list's rows in one call),
-  and the pixel primitives cua_click / cua_type /
-  cua_key / cua_scroll / cua_move / cua_drag. Grouping actions so each turn
-  does more, key chord syntax, modifier keys, and screenshot-driven targeting.
+  How to drive the screen with the cua tools in few, short turns: read the
+  macOS accessibility tree with cua_ui_tree, then send everything you can
+  name as one cua_batch script (set e6 9; press e2; expect e3 = Ada;
+  done Saved), which ends the run when its checks pass. Also the pixel
+  primitives cua_click / cua_type / cua_key / cua_scroll / cua_move /
+  cua_drag, key chord syntax, modifier keys, and screenshot-driven targeting.
 ---
 
 # Cua control primitives
@@ -14,6 +14,18 @@ description: |
 These tools target the active Cua sandbox (or the host in localhost mode).
 Take a `cua_screenshot` when you have no current image of the screen; never
 guess pixel positions blindly.
+
+## Work in few, short turns
+
+Every turn costs about two seconds, and every word you write adds to it.
+
+- Send everything you can already name on one screen as one `cua_batch`
+  script.
+- Write no text between tool calls.
+- Finish the task inside its last batch: check the result with `expect`
+  steps and end the script with `done <one-line answer>`. When every step
+  passes, the run ends there with that answer as the reply. If you reply
+  yourself instead, use one short line.
 
 ## On a macOS host, read the accessibility tree first
 
@@ -30,130 +42,140 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
 [e6] AXButton "Apply" @170,166 40x12 [press]
 ```
 
-- `[e6]` is the id for `cua_ax_act` and `cua_batch`. An element keeps its id
+- `[e6]` is the id for `cua_batch` and `cua_ax_act`. An element keeps its id
   from one tree to the next.
 - `="Ada"` and `=on` are values. `help="..."` is the tooltip: read codes and
   hints there instead of hovering. Icons are listed by their description,
   and unlabelled window buttons by what they are (`"close button"`).
 - `@170,166 40x12` is the centre and size in pixels of the latest
-  screenshot, for `cua_click` or `cua_drag` when an element has no action.
-- `app: "BenchLab"` reads a window that is not in front; later actions use
-  the same app. Pass the returned revision as `since` to get only the lines
-  that changed: `+` new, `~` changed, `-` gone.
+  screenshot, for a `click` when an element has no action.
+- `app: "BenchLab"` reads that app's window and brings the app to the front
+  first (unless `localhost.background` is set), so a window that was not
+  active shows all it has; later actions use the same app. Pass the
+  returned revision as `since` to get only the lines that changed: `+` new,
+  `~` changed, `-` gone.
 - A table or outline row reads `[e30] AXRow #2 "Q3 roadmap" @128,131 153x16
   [select] selected`: its place from the top, the text of its cells, and its
-  centre. Select a row with `cua_ax_act` instead of clicking it. Text with a
-  label of its own shows its text as a value: `AXStaticText "Status" ="Done"`.
+  centre. Text with a label of its own shows its text as a value:
+  `AXStaticText "Status" ="Done"`.
 - An open sheet or dialog is what the app has in focus, so the tree lists
   it (`Sheet of BenchLab`) instead of the window behind it.
 - A custom-drawn view is one line with nothing under it, such as an
   `AXGroup` of icons: its parts and their tooltips are not in the tree.
   Take a screenshot and hover them (see `cua_move`).
 
-Act on named controls with `cua_ax_act` instead of clicking pixels:
+## Act with one cua_batch script
+
+Write the steps one per line or separated by `;`. The batch runs them in
+order, stops at the first that fails or whose check misses, and answers
+with one line per step and what changed in the tree:
 
 ```jsonc
-cua_ax_act({ id: "e2", action: "set_value", value: "Grace" })  // replace the field's text
-cua_ax_act({ id: "e4", action: "set_value", value: "High" })   // pick the pop-up item
-cua_ax_act({ id: "e3", action: "set_value", value: "off" })    // turn the checkbox off
-cua_ax_act({ id: "e6", action: "press" })
-cua_ax_act({ id: "e30", action: "select" })                    // select a table row
+cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"Saved\"; done Saved Grace's settings" })
 ```
 
-On a row, `focus` and `set_value` act on the row's editable cell.
+| Step | What it does |
+|---|---|
+| `set e2 Grace` | Set a field's text, pick a pop-up or menu item by title (`pick e4 High` is the same), turn a checkbox `on` or `off`, give a slider a number; on a row, its editable cell |
+| `press e6` | Press a button, checkbox, radio button or menu item |
+| `select e30` | Select a table or outline row, as a click would |
+| `focus e2`, `menu e5` | Give it the keyboard focus; open its context menu |
+| `reorder e2 Print slides, Send invites` | Drag a list's rows into this order (below) |
+| `wait "Saved"`, `wait e9 gone`, `wait e3 = Done`, `wait sheet 5s` | Wait for an element, for it to go, for a value (default 3s, at most 15s) |
+| `wait screen` | Wait for the screen to change after the last action |
+| `expect e3 = Ada`, `expect "Error" gone` | Check a value, or that nothing matches |
+| `click 120,340`, `click 120,340 right x2 cmd` | Pixel steps in the latest screenshot; a click may add `right` or `middle`, `x2` or `x3`, and keys to hold |
+| `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` | Hover, drag, scroll (`dy`, negative is down, or `dx,dy`) |
+| `type hello world`, `key cmd+s`, `key Tab Return` | Type text; press one chord or several |
 
-It never moves the pointer. Like a click, it first brings the app to the
-front when another app is there (the result says so), unless
-`localhost.background` is set; then it acts on the window in the background
-without taking the focus. It answers with the tree's changes, or with all of
-a sheet or dialog it opened, with ids for its buttons. Pass
-`screenshot: true` when you need to see the screen. An element whose role or
-name changed since the tree is refused: read the tree again. `set_value` on a
-pop-up waits until its menu has closed and the pop-up shows the item.
+- Name an element by its id (`e12`), by its name in quotes
+  (`"Don't Save"`, contained, any case), or by a role and a name
+  (`button "OK"`; roles are lower case or start with `AX`). A role alone
+  works for waits and checks: `wait sheet gone`.
+- A value runs to the end of its step. Quote it (`"..."` or `'...'`) to keep
+  a `;` or a line break in it, or to add `gone` or a timeout after it:
+  `wait e3 = "Done" 5s`.
+- Options are lines that are not steps: `app BenchLab` (the app to read),
+  `shot` (a screenshot at the end), `ondialog Save` (below) and `done`.
+- At most 32 steps. A script with a mistake is refused before anything
+  runs, and the error names the step.
+- A batch that uses the tree answers with the tree's changes; add `shot`
+  only when you must see the screen. A batch of pixel steps answers with a
+  screenshot.
 
-## Run a known sequence with cua_batch
+`cua_ax_act({ id: "e6" })` presses one element (`value` sets it, `action`
+picks another action); a one-step script is just as short.
 
-When you know the steps, send them in one `cua_batch`. It stops at the first
-step that fails and answers with one line per step and the tree's changes:
+## Finish the task with done
 
-```jsonc
-cua_batch({ steps: [
-  { do: "ax_act", id: "e2", action: "set_value", value: "Grace" },
-  { do: "ax_act", id: "e4", action: "set_value", value: "High" },
-  { do: "ax_act", id: "e6", action: "press" },
-  { do: "wait_for", role: "AXSheet" },                   // the dialog Apply opens
-  { do: "ax_act", name: "Don't Save", role: "button", action: "press" },
-  { do: "wait_for", role: "AXSheet", gone: true },
-  { do: "expect", name: "Saved" }
-] })
+End the batch that completes the task with checks and `done`:
+
+```text
+set e3 Lucas Moreau; set e5 lucas@example.com; pick e20 Operations; press e24
+expect "Status" = Submitted
+done Submitted the form for Lucas Moreau
 ```
 
-- Steps: `click`, `move`, `drag`, `type`, `key`, `scroll` (pixels from the
-  latest screenshot); `ax_act` by `id`, or by `name` and `role` for an
-  element a step opens; `reorder` a list's rows (below); `wait_for` an
-  element (`gone: true` for it to go, `screenChange: true` for the screen to
-  change, `timeoutMs` default 3000); `expect` an element (`value` to check
-  its value, `gone: true` for none).
-- Wait for a dialog before acting in it, and check the outcome with `expect`.
-- At most 32 steps. A batch of pixel steps only answers with a screenshot;
-  one that uses the tree answers with the tree's changes, and
-  `screenshot: true` adds the image.
+When every step passes and no dialog is left open, the run ends with
+`Done: <answer>` as the reply, without another turn. When a step fails or a
+dialog comes up, the result says so and the task goes on. Use `done` only
+when the checks before it prove the task is complete; give the value the
+task asked for in the answer.
 
-### Dialogs that come up during a batch
+## Dialogs that come up during a batch
 
 On a macOS host, a sheet or alert that comes up stops the batch before its
-next step, unless that step names an element in it (as the `wait_for` above
-does). The result says what the dialog asks and lists it with ids, so the
-next call answers it with `cua_ax_act`. When you expect one, such as an
-access prompt or a "save changes?" sheet on every switch, answer it inside
-the batch:
+next step, unless that step names an element in it (`wait sheet`, a
+`press "Don't Save"`). The result says what the dialog asks and lists it
+with ids, so the next call answers it. When you expect one, such as an
+access prompt or a "save changes?" sheet on every switch, answer it in the
+batch:
 
-```jsonc
-cua_batch({
-  onDialog: { press: "Don't Allow" },   // or a list, e.g. ["Save", "OK"]: the first one the dialog offers
-  steps: [ /* ... */ ]
-})
+```text
+ondialog Don't Allow
 ```
 
-The button is pressed each time such a dialog comes up, and the batch goes
-on; the step it followed says `Then answered ...`. Names match in any case,
-and straight quotes match the curly ones apps show, so `Don't Allow` names a
-button drawn with a curly apostrophe.
+or several names, `ondialog Save, OK`: the first one the dialog offers is
+pressed each time such a dialog comes up, and the step it followed says
+`Then answered ...`. Names match in any case, and straight quotes match the
+curly ones apps show.
 
 ## Reorder a list in one batch
 
-To put a list's rows in an order on a macOS host, read the tree once and send
-one batch. The `reorder` step drags the rows one at a time, reads the list
-after every drop and fails, saying what the list shows, if it will not take
-that order, so no screenshot is needed between drags:
+To put a list's rows in an order on a macOS host, read the tree once and
+send one batch. The `reorder` step drags the rows one at a time, reads the
+list after every drop and fails, saying what the list shows, if it will not
+take that order, so no screenshot is needed between drags:
 
-```jsonc
-cua_ui_tree({ app: "BenchLab" })
-// [e2] AXTable "Task list" @200,198 280x148 focused
-// [e3] AXRow #1 "Send invites" @198,136 261x24 [select]   ... and the other rows
-cua_batch({ steps: [
-  { do: "reorder", id: "e2", order: ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"] },
-  { do: "ax_act", name: "Done", role: "button", action: "press" },
-  { do: "expect", name: "Status", value: "Done" }
-] })
+```text
+reorder e2 Print slides, Test projector, Update roster, Send invites, Order lunch
+press button "Done"
+expect "Status" = Done
+done Reordered the list
 ```
 
 - Give the list's id and the rows' names as the tree shows them; rows left
-  out keep their order below the named ones.
-- Like an `ax_act`, it brings the list's app to the front first unless
+  out keep their order below the named ones. Quote a name with a comma.
+- Like a press, it brings the list's app to the front first unless
   `localhost.background` is set, and a sheet a drop raises is a dialog like
-  any other in a batch: `onDialog` answers it, else the batch stops there.
-- The result lists the rows that moved and the status, so you can answer
-  without another call.
-- When the tree shows no rows (a canvas or a web page), drag with
-  `cua_drag`, as below.
+  any other: `ondialog` answers it, else the batch stops there.
+- When the tree shows no rows (a canvas or a web page), drag with pixels.
 
 ## Fall back to pixels
 
-Use screenshots and pixel actions when the tree does not list the control
+Use screenshots and pixel steps when the tree does not list the control
 (custom-drawn views, canvases, games, many web pages), on sandboxes, and on
 Linux or Windows hosts, where `cua_ui_tree` reports that accessibility is
-unavailable.
+unavailable. Pixel steps batch the same way:
+
+```text
+click 412,300; type ada; key Tab; type correct horse; key Return
+```
+
+To read a tooltip, hover and wait for it in one call:
+`move 453,138; wait screen` returns the screenshot that shows it. A tooltip shows about a second
+after the pointer rests, and only in the app in front. Check the tree first:
+a tooltip it shows as `help="..."` needs no hover.
 
 ## Every action returns its screenshot
 
@@ -166,31 +188,13 @@ on screen changed, or says the screen was still changing after 600 ms (an
 animation or a page still loading: call `cua_screenshot` when you need the
 final state).
 
-## Group actions on the same screen
+If one of several actions in a message fails, the rest of that message's
+cua actions are skipped and their results say so, so nothing is typed into
+the wrong window. Read the error, look at the screen, and continue from what
+it shows. Prefer one `cua_batch` to several tool calls: it costs one call
+and stops at the first failure the same way.
 
-Every turn costs seconds. When the next actions do not depend on what the
-screen shows in between, send them together in one message:
-
-1. Call the tools in the order they must happen. They run one after
-   another, never in parallel.
-2. Pass `screenshot: false` on every action except the last; the last one
-   returns the screenshot you look at next.
-3. Write no text between the tool calls.
-
-```jsonc
-// Fill a login form and submit it in one turn instead of five
-cua_click({ x: 412, y: 300, screenshot: false })   // username field
-cua_type({ text: "ada", screenshot: false })
-cua_key({ keys: "Tab", screenshot: false })
-cua_type({ text: "correct horse", screenshot: false })
-cua_key({ keys: "Return" })                        // returns the screenshot
-```
-
-If an action fails, the rest of that message's cua actions are skipped and
-their results say so, so nothing is typed into the wrong window. Read the
-error, look at the screen, and continue from what it shows.
-
-End a group where you must see the result before choosing the next step:
+End a batch where you must see the result before choosing the next step:
 after opening a menu or dialog you have not seen, after loading a new page,
 after anything whose position you cannot predict.
 
@@ -237,20 +241,8 @@ cua_move({ x: 640, y: 12 })                            // hover a toolbar
 
 Moves the pointer without clicking, for anything that only appears on hover:
 toolbar actions, tooltips, menus that open on hover. The returned screenshot
-shows what the hover revealed.
-
-A tooltip shows about a second after the pointer rests, and only in the app
-in front; on a macOS host the pointer tools bring the app under the pointer
-to the front first. To read one in a single call, hover and wait for it:
-
-```jsonc
-cua_batch({ steps: [
-  { do: "move", x: 453, y: 138 },
-  { do: "wait_for", screenChange: true, timeoutMs: 3000 }   // returns the screenshot with the tooltip
-] })
-```
-
-Check the tree first: a tooltip it shows as `help="..."` needs no hover.
+shows what the hover revealed. On a macOS host the pointer tools bring the
+app under the pointer to the front first.
 
 ## `cua_drag`
 
@@ -260,11 +252,11 @@ cua_drag({ from: { x: 200, y: 140 }, to: { x: 200, y: 420 } })
 
 Presses the left button at `from`, moves to `to` in small steps, and releases
 there. Use it to move sliders, windows or files, and select text. On a macOS
-host, put a list's rows in order with `cua_batch`'s `reorder` step instead.
-When you reorder by dragging, drop an item a little inside the top of the row
-it should go above, or inside the bottom of the last row to put it at the
-end: a drop on the middle of a row puts it above or onto that row, depending
-on the app. Check the returned screenshot before the next drag.
+host, put a list's rows in order with the `reorder` step instead. When you
+reorder by dragging, drop an item a little inside the top of the row it
+should go above, or inside the bottom of the last row to put it at the end:
+a drop on the middle of a row puts it above or onto that row, depending on
+the app. Check the returned screenshot before the next drag.
 
 ## `cua_type`
 
