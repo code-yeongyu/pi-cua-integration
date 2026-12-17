@@ -20,6 +20,11 @@ spec.loader.exec_module(daemon)
 daemon._log = lambda level, message: None
 capture = daemon.screen_capture
 settle = daemon.screen_settle
+
+def no_accessibility():
+	raise daemon.ax_api.AxUnavailableError("these tests never reach the host's accessibility")
+
+daemon.ax_api.load = no_accessibility
 `;
 
 const SCRIPTED_SETTLE = `${LOAD_DAEMON}

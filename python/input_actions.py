@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, NoReturn
 
 Button = Literal["left", "right", "middle"]
+Kind = Literal["click", "move", "drag", "type", "key", "scroll"]
 Point = tuple[int, int]
 ToTarget = Callable[[int, int], Point]
 Where = Callable[[], tuple[float, float] | None]
@@ -77,6 +78,16 @@ class Drag:
 	pace: Pace = BRISK
 
 
+@dataclass(frozen=True, slots=True)
+class InputAction:
+	"""A parsed input request: its kind, the target point the pointer acts at first (None for text and keys), and
+	how to run it on a device."""
+
+	kind: Kind
+	point: Point | None
+	run: Action
+
+
 class TargetInputError(RuntimeError):
 	"""The target lacks the mouse or keyboard support an action needs."""
 
@@ -115,7 +126,7 @@ def split_chord(chord: str) -> list[str]:
 	return keys
 
 
-def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> Action:
+def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> InputAction:
 	"""Parse one input request (a tool call or a batch step) into an action to run on a target.
 
 	Pixels are mapped through to_target and chords are split here, so a bad coordinate or chord fails before
@@ -130,24 +141,24 @@ def request(kind: str, params: Mapping[str, Any], to_target: ToTarget) -> Action
 			modifiers = tuple(str(key) for key in params.get("modifiers") or ())
 			button = parse_button(str(params.get("button", "left")))
 			clicked = Click(point("x", "y"), button, int(params.get("clicks", 1)), modifiers)
-			return lambda device: click(device, clicked)
+			return InputAction("click", clicked.point, lambda device: click(device, clicked))
 		case "move":
 			moved = point("x", "y")
-			return lambda device: move(device, moved)
+			return InputAction("move", moved, lambda device: move(device, moved))
 		case "drag":
 			dragged = Drag(point("from_x", "from_y"), point("to_x", "to_y"))
-			return lambda device: drag(device, dragged)
+			return InputAction("drag", dragged.start, lambda device: drag(device, dragged))
 		case "type":
 			text = str(params["text"])
-			return lambda device: type_text(device, text)
+			return InputAction("type", None, lambda device: type_text(device, text))
 		case "key":
 			keys = params["keys"]
 			chords = [split_chord(str(chord)) for chord in (keys if isinstance(keys, list) else [keys])]
-			return lambda device: press(device, chords)
+			return InputAction("key", None, lambda device: press(device, chords))
 		case "scroll":
 			at = point("x", "y")
 			delta = (int(params.get("scroll_x", params.get("dx", 0))), int(params.get("scroll_y", params.get("dy", 0))))
-			return lambda device: scroll(device, at, delta)
+			return InputAction("scroll", at, lambda device: scroll(device, at, delta))
 		case _:
 			raise ValueError(f"Unknown input action {kind!r}.")
 

@@ -70,6 +70,47 @@ by_tooltip = elements(run(test_daemon.handle_ui_tree({**localhost, "query": "4f7
 		]);
 	});
 
+	it("#given icons in nested groups and unlabelled window buttons #when the tree is read #then icons with a description or tooltip are listed, a bare icon is not, and the buttons are named by their subrole", async () => {
+		// given
+		const source = `${AX_FAKES}
+truck = El("AXImage", AXDescription="Truck", AXPosition=(100.0, 100.0), AXSize=(32.0, 32.0))
+cube = El("AXImage", AXHelp="Reference code HG-8941", AXPosition=(140.0, 100.0), AXSize=(32.0, 32.0))
+bare = El("AXImage", AXRoleDescription="image", AXPosition=(180.0, 100.0), AXSize=(32.0, 32.0))
+icons = El("AXGroup", El("AXGroup", truck, cube, bare), AXDescription="Shipping icons", AXPosition=(90.0, 90.0), AXSize=(140.0, 52.0))
+close = El("AXButton", AXSubrole="AXCloseButton", AXRoleDescription="close button", AXPosition=(20.0, 20.0), AXSize=(16.0, 16.0))
+test_daemon = host_daemon(FakeAx(El("AXWindow", close, icons, AXTitle="BenchLab")))
+`;
+		// when
+		const lines = await runPythonSnippet(
+			`${source}print(json.dumps(elements(run(test_daemon.handle_ui_tree({"target_kind": "localhost"})))))\n`,
+		);
+		// then
+		expect(lines).toEqual([
+			'[e1] AXButton "close button" @14,14 8x8 [press]',
+			'[e2] AXGroup "Shipping icons" @80,58 70x26',
+			'[e3] AXImage "Truck" @58,58 16x16',
+			'[e4] AXImage @78,58 16x16 help="Reference code HG-8941"',
+		]);
+	});
+
+	it("#given a sheet attached to the window #when the tree is read #then the sheet is listed under a Sheet header instead of the window behind it", async () => {
+		// given
+		const source = `${FORM}
+save = El("AXButton", AXTitle="Save", AXPosition=(420.0, 380.0), AXSize=(90.0, 24.0))
+window.children.append(El("AXSheet", save, AXDescription="alert", AXPosition=(300.0, 300.0), AXSize=(400.0, 200.0)))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+tree = run(test_daemon.handle_ui_tree(localhost))
+print(json.dumps([tree["text"].split(" (pid")[0], elements(tree)]))
+`);
+		// then
+		expect(result).toEqual([
+			"Sheet of BenchLab",
+			['[e1] AXSheet "alert" @250,200 200x100', '[e2] AXButton "Save" @232,196 45x12 [press]'],
+		]);
+	});
+
 	it("#given a window larger than the element limit #when the tree is read with maxNodes 3 #then the walk stops after three elements", async () => {
 		// given
 		const source = `${AX_FAKES}

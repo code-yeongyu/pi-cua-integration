@@ -1,4 +1,5 @@
-"""The host's accessibility API through pyobjc: find the window to read, read elements in batches, act on them.
+"""The host's accessibility API through pyobjc: find the window to read, read elements in batches, act on them,
+and the window server's view of the desktop: the window under a point and the app in front.
 
 Only a macOS host has one. This module imports on any OS and Python; load() raises AxUnavailableError, saying
 what to do, when this interpreter cannot use accessibility.
@@ -8,17 +9,19 @@ from __future__ import annotations
 
 import importlib
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Final, Protocol
+from typing import Any, Final, Literal, Protocol
 
 # A hung app must not stall the daemon: every accessibility message gives up after this long.
 MESSAGING_TIMEOUT_S: Final = 1.0
 CANNOT_COMPLETE: Final = -25204
+DIALOG_SUBROLES: Final = frozenset({"AXDialog", "AXSystemDialog"})
 ATTRIBUTES: Final = (
 	"AXRole",
 	"AXSubrole",
+	"AXRoleDescription",
 	"AXTitle",
 	"AXDescription",
 	"AXValue",
@@ -75,11 +78,16 @@ class NoWindowError(ValueError):
 		self.app = app
 
 
+Frame = tuple[float, float, float, float]
+WindowKind = Literal["Window", "Sheet", "Dialog"]
+
+
 @dataclass(frozen=True, slots=True)
 class Scope:
 	"""The window a tree is read from: its app, the elements to walk (open menus first), and the keyboard focus.
 
-	Focus comes from the app, not from each element: some lists report every row as focused.
+	Focus comes from the app, not from each element: some lists report every row as focused. When the app's focused
+	window is a sheet or dialog that asks something first, kind says which and dialog is that element.
 	"""
 
 	app: str
@@ -87,6 +95,19 @@ class Scope:
 	window: str
 	roots: tuple[Any, ...]
 	focus: Any = None
+	kind: WindowKind = "Window"
+	dialog: Any = None
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenWindow:
+	"""The topmost window at a point: its app, its layer (0 for app windows; menus, the Dock and panels are above)
+	and its frame in screen points."""
+
+	pid: int
+	owner: str
+	layer: int
+	frame: Frame
 
 
 class Api(Protocol):
@@ -103,6 +124,19 @@ class Api(Protocol):
 	def perform(self, element: Any, action: str, timeout_s: float | None = None) -> None: ...
 
 	def set(self, element: Any, attribute: str, value: Any) -> None: ...
+
+	def frontmost(self) -> int: ...
+
+	def window_at(self, x: float, y: float) -> ScreenWindow | None: ...
+
+	def activate(self, pid: int, frame: Frame | None) -> None: ...
+
+
+def window_kind(values: Mapping[str, Any]) -> WindowKind:
+	"""A focused window by its role and subrole: an attached sheet, a dialog window, or an ordinary window."""
+	if values.get("AXRole") == "AXSheet":
+		return "Sheet"
+	return "Dialog" if values.get("AXSubrole") in DIALOG_SUBROLES else "Window"
 
 
 def load() -> MacAccessibility:
@@ -143,7 +177,7 @@ class MacAccessibility:
 
 	def scope(self, app: str | None) -> Scope:
 		"""The focused window of the named app, or of the frontmost app, and that app's open menus."""
-		pid = self._frontmost_pid() if app is None else self._pid_named(app)
+		pid = self.frontmost() if app is None else self._pid_named(app)
 		values = self.read(self.application(pid), _APP_ATTRIBUTES)
 		name = str(values.get("AXTitle") or app or pid)
 		windows = [values.get("AXFocusedWindow"), values.get("AXMainWindow"), *values.get("AXWindows", [])]
@@ -151,8 +185,10 @@ class MacAccessibility:
 		if window is None:
 			raise NoWindowError(name)
 		menus = tuple(child for child in values.get("AXChildren", []) if self._role(child) == "AXMenu")
-		title = str(self.read(window, ("AXTitle",)).get("AXTitle", ""))
-		return Scope(name, pid, title, (*menus, window), values.get("AXFocusedUIElement"))
+		shown = self.read(window, ("AXTitle", "AXRole", "AXSubrole"))
+		kind = window_kind(shown)
+		dialog = None if kind == "Window" else window
+		return Scope(name, pid, str(shown.get("AXTitle", "")), (*menus, window), values.get("AXFocusedUIElement"), kind, dialog)
 
 	def application(self, pid: int) -> Any:
 		"""The app's own element; its AXFrontmost says, and sets, whether the app is in front."""
@@ -179,6 +215,37 @@ class MacAccessibility:
 		if code != 0:
 			raise AxCallError(f"Setting {attribute}", code)
 
+	def frontmost(self) -> int:
+		"""The pid of the app in front."""
+		code, app = self._ax.AXUIElementCopyAttributeValue(self._system, "AXFocusedApplication", None)
+		if code == 0 and app is not None:
+			pid_code, pid = self._ax.AXUIElementGetPid(app, None)
+			if pid_code == 0:
+				return int(pid)
+		# The system-wide element sometimes cannot name the focused app (AXError -25204); the owner of the
+		# frontmost normal window is the app in front then.
+		for window in self._windows(on_screen=True):
+			return int(window["kCGWindowOwnerPID"])
+		raise AxCallError("Finding the frontmost app", code)
+
+	def window_at(self, x: float, y: float) -> ScreenWindow | None:
+		"""The topmost visible window at a point in screen points, of any layer; None over the bare desktop."""
+		for info in self._window_list(on_screen=True):
+			bounds = info.get("kCGWindowBounds") or {}
+			left, top = float(bounds.get("X", 0)), float(bounds.get("Y", 0))
+			width, height = float(bounds.get("Width", 0)), float(bounds.get("Height", 0))
+			if info.get("kCGWindowAlpha", 1) > 0 and left <= x < left + width and top <= y < top + height:
+				owner, layer = str(info.get("kCGWindowOwnerName", "")), int(info.get("kCGWindowLayer", 0))
+				return ScreenWindow(int(info["kCGWindowOwnerPID"]), owner, layer, (left, top, width, height))
+		return None
+
+	def activate(self, pid: int, frame: Frame | None) -> None:
+		"""Bring the app to the front as System Events does, first raising its window with that frame, if any."""
+		app = self.application(pid)
+		if frame is not None and (window := self._window_framed(app, frame)) is not None:
+			self.perform(window, "AXRaise")
+		self.set(app, "AXFrontmost", True)
+
 	def _decode(self, value: Any) -> Any:
 		"""Plain values for points, sizes, strings and lists; None for an error value, which marks a missing one."""
 		ax = self._ax
@@ -203,17 +270,17 @@ class MacAccessibility:
 		except AxCallError:
 			return ""
 
-	def _frontmost_pid(self) -> int:
-		code, app = self._ax.AXUIElementCopyAttributeValue(self._system, "AXFocusedApplication", None)
-		if code == 0 and app is not None:
-			pid_code, pid = self._ax.AXUIElementGetPid(app, None)
-			if pid_code == 0:
-				return int(pid)
-		# The system-wide element sometimes cannot name the focused app (AXError -25204); the owner of the
-		# frontmost normal window is the app in front then.
-		for window in self._windows(on_screen=True):
-			return int(window["kCGWindowOwnerPID"])
-		raise AxCallError("Finding the frontmost app", code)
+	def _window_framed(self, app: Any, frame: Frame) -> Any | None:
+		"""The app's window that has this frame (within a point), as the window server listed it."""
+		for window in self.read(app, ("AXWindows",)).get("AXWindows", []):
+			try:
+				values = self.read(window, ("AXPosition", "AXSize"))
+			except AxCallError:
+				continue  # closed while listed
+			shown = (*values.get("AXPosition", ()), *values.get("AXSize", ()))
+			if len(shown) == 4 and all(abs(a - b) <= 1 for a, b in zip(shown, frame, strict=True)):
+				return window
+		return None
 
 	def _pid_named(self, app: str) -> int:
 		owners: dict[str, int] = {}
@@ -229,8 +296,12 @@ class MacAccessibility:
 		raise AppNotFoundError(app, sorted(owners))
 
 	def _windows(self, *, on_screen: bool) -> list[Any]:
-		"""Normal (layer 0) windows, front to back; owner names and pids need no screen-recording permission."""
+		"""Normal (layer 0) windows, front to back."""
+		return [info for info in self._window_list(on_screen=on_screen) if info.get("kCGWindowLayer") == 0]
+
+	def _window_list(self, *, on_screen: bool) -> list[Any]:
+		"""Windows of every layer, front to back; owner names, pids and frames need no screen-recording permission."""
 		quartz = self._quartz
 		which = quartz.kCGWindowListOptionOnScreenOnly if on_screen else quartz.kCGWindowListOptionAll
 		infos = quartz.CGWindowListCopyWindowInfo(which | quartz.kCGWindowListExcludeDesktopElements, quartz.kCGNullWindowID)
-		return [info for info in infos or [] if info.get("kCGWindowLayer") == 0]
+		return list(infos or [])

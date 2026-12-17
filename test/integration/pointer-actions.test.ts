@@ -15,6 +15,11 @@ spec.loader.exec_module(daemon)
 capture = daemon.screen_capture
 events = []
 
+def no_accessibility():
+	raise daemon.ax_api.AxUnavailableError("these tests never reach the host's accessibility")
+
+daemon.ax_api.load = no_accessibility
+
 class FakeImage:
 	def __init__(self, size):
 		self.size = size

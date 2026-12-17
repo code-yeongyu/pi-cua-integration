@@ -118,7 +118,8 @@ class AxSession:
 		def wanted(element_id: str) -> bool:
 			return query is None or ax_tree.mentions(nodes[element_id], query)
 
-		head = f"Window {ax_tree.quote(scope.window)} of {scope.app} (pid {scope.pid}), revision {revision}: {len(lines)} elements"
+		where = f"{scope.kind} {ax_tree.quote(scope.window)}" if scope.window else scope.kind
+		head = f"{where} of {scope.app} (pid {scope.pid}), revision {revision}: {len(lines)} elements"
 		if query is not None:
 			head += f", {sum(map(wanted, lines))} matching {ax_tree.quote(query)}"
 		if base is None:
@@ -150,6 +151,12 @@ class AxSession:
 		api = self.api
 		with api.pool():
 			return self._find(api, selector, app)
+
+	def peek(self, app: str | None) -> Scope:
+		"""Which window of the app (the frontmost app's when None) has the focus now, without reading its elements."""
+		api = self.api
+		with api.pool():
+			return api.scope(app)
 
 	def _find(self, api: Api, selector: ax_tree.Selector, app: str | None) -> list[ax_tree.Node]:
 		scope = api.scope(app)
@@ -197,7 +204,7 @@ class AxSession:
 	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:
 		"""The one element a selector means; an exact name match wins over names that only contain it."""
 		found = self._find(api, selector, app)
-		exact = [node for node in found if selector.name is not None and node.name.casefold() == selector.name.casefold()]
+		exact = [node for node in found if selector.name is not None and ax_tree.fold(node.name) == ax_tree.fold(selector.name)]
 		chosen = exact if len(exact) == 1 else found
 		if len(chosen) == 1:
 			return chosen[0]

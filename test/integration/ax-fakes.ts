@@ -1,7 +1,8 @@
 /**
  * Python that loads the daemon with a fake accessibility API, a fake host and a fake clock, so nothing reaches the
  * real desktop or reads the real pointer, and no wait takes real time. The latest screenshot covers 2560x1662
- * points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2).
+ * points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2). As in AppKit, a sheet attached to
+ * the window is the app's focused window while it is open; BenchLab (pid 42) is in front unless a test says otherwise.
  */
 export const AX_FAKES = `
 import asyncio
@@ -42,6 +43,8 @@ class FakeAx:
 		self.focus = focus
 		self.pending = []
 		self.app = El("AXApplication", AXTitle="BenchLab", AXFrontmost=True)
+		self.front = 42
+		self.under = daemon.ax_api.ScreenWindow(42, "BenchLab", 0, (0.0, 0.0, 2560.0, 1662.0))
 
 	def later(self, reads, change):
 		self.pending.append([reads, change])
@@ -55,8 +58,22 @@ class FakeAx:
 			if item[0] <= 0:
 				self.pending.remove(item)
 				item[1]()
-		title = self.window.attributes.get("AXTitle", "")
-		return daemon.ax_api.Scope(app or "BenchLab", 42, title, (self.window,), self.focus)
+		sheets = [child for child in self.window.children if child.attributes["AXRole"] == "AXSheet"]
+		focused = sheets[-1] if sheets else self.window
+		kind = daemon.ax_api.window_kind(focused.attributes)
+		title = focused.attributes.get("AXTitle", "")
+		dialog = None if kind == "Window" else focused
+		return daemon.ax_api.Scope(app or "BenchLab", 42, title, (focused,), self.focus, kind, dialog)
+
+	def frontmost(self):
+		return self.front
+
+	def window_at(self, x, y):
+		return self.under
+
+	def activate(self, pid, frame):
+		events.append(["activate", pid, frame])
+		self.front = pid
 
 	def application(self, pid):
 		return self.app

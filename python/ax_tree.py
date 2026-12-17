@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
-from .ax_api import ATTRIBUTES, AxCallError
+from .ax_api import ATTRIBUTES, AxCallError, Frame
 
 PRESS_ROLES: Final = frozenset(
 	{
@@ -37,9 +37,12 @@ ROW_ROLES: Final = frozenset({"AXRow"})
 LIST_ROLES: Final = frozenset({"AXTable", "AXOutline", "AXList"})
 # Containers worth a line of their own: where a dialog, menu or list sits.
 CONTEXT_ROLES: Final = frozenset({"AXSheet", "AXPopover", "AXMenu"}) | LIST_ROLES
-NAMED_ROLES: Final = frozenset({"AXGroup", "AXToolbar", "AXTabGroup", "AXRadioGroup"})
+# Listed once they have a name: landmarks, and icons, whose description says what they show.
+NAMED_ROLES: Final = frozenset({"AXGroup", "AXToolbar", "AXTabGroup", "AXRadioGroup", "AXImage"})
 SHOWN_SUBROLES: Final = frozenset({"AXSearchField", "AXSecureTextField", "AXSwitch", "AXToggle"})
 TEXT_LIMIT: Final = 80
+# Apps show curly quotes where a model types straight ones: "Don't Save" names the button "Don\u2019t Save".
+_STRAIGHT: Final = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 # A row's name is the first text in each of its first cells, looked for this many levels into a cell and in at
 # most this many reads per cell, so a row without text cannot stall a snapshot.
 ROW_CELLS: Final = 8
@@ -47,8 +50,6 @@ CELL_DEPTH: Final = 3
 CELL_READS: Final = 6
 _CELL_TEXT_ROLES: Final = TEXT_ROLES | FIELD_ROLES
 _CELL_ATTRIBUTES: Final = ("AXRole", "AXValue", "AXTitle", "AXDescription", "AXChildren")
-
-Frame = tuple[float, float, float, float]
 
 
 class Reader(Protocol):
@@ -95,7 +96,7 @@ class Selector:
 	def matches(self, node: Node) -> bool:
 		return (
 			(self.role is None or _bare(self.role) in (_bare(node.role), _bare(node.subrole)))
-			and (self.name is None or self.name.casefold() in node.name.casefold())
+			and (self.name is None or fold(self.name) in fold(node.name))
 			and (self.value is None or node.value == self.value)
 		)
 
@@ -174,7 +175,12 @@ def label(node: Node) -> str:
 def mentions(node: Node, query: str) -> bool:
 	"""Whether a query names the node: its role, name, value or tooltip contains it, in any case."""
 	text = " ".join((node.role, node.subrole, node.name, node.value or "", node.help))
-	return query.casefold() in text.casefold()
+	return fold(query) in fold(text)
+
+
+def fold(text: str) -> str:
+	"""Text as names compare: in any case, with curly quotes as straight ones."""
+	return text.translate(_STRAIGHT).casefold()
 
 
 def quote(text: str) -> str:
@@ -199,7 +205,11 @@ def _name(reader: Reader, role: str, values: dict[str, Any]) -> str:
 		return _clean(values.get("AXValue"))
 	identifier = _clean(values.get("AXIdentifier"))
 	# AppKit numbers its own views "_NS:123"; only identifiers an app chose say what an element is.
-	return _clean(values.get("AXPlaceholderValue")) or ("" if identifier.startswith("_NS:") else identifier)
+	named = _clean(values.get("AXPlaceholderValue")) or ("" if identifier.startswith("_NS:") else identifier)
+	if named or not values.get("AXSubrole") or (role not in PRESS_ROLES and role not in VALUE_ROLES):
+		return named
+	# A standard control without a label is named by what its subrole is: "close button", "search text field".
+	return _clean(values.get("AXRoleDescription"))
 
 
 def find_under(

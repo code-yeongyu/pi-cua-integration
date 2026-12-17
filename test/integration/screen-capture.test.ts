@@ -18,6 +18,11 @@ daemon = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
 spec.loader.exec_module(daemon)
 capture = daemon.screen_capture
+
+def no_accessibility():
+	raise daemon.ax_api.AxUnavailableError("these tests never reach the host's accessibility")
+
+daemon.ax_api.load = no_accessibility
 png_1x2 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAYAAACddGYaAAAADElEQVR42mP8z8AARAAA//8C/AL+XkD6fgAAAABJRU5ErkJggg==")
 jpeg_2x1 = base64.b64decode(
 	"/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYn"

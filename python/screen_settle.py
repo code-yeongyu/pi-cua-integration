@@ -102,6 +102,20 @@ async def settle(
 	return Settled(latest, outcome, (clock.now() - started) * 1000)
 
 
+async def steady(
+	look: Callable[[], Awaitable[Look[FrameT]]], clock: Clock = MONOTONIC, cap_ms: int = SETTLE_CAP_MS
+) -> Look[FrameT]:
+	"""Look until two looks LOOK_INTERVAL_MS apart differ in at most STILL_CELLS cells, or until the cap; the last."""
+	cap = clock.now() + cap_ms / 1000
+	latest = await look()
+	while clock.now() + LOOK_INTERVAL_MS / 1000 <= cap:
+		await clock.sleep(LOOK_INTERVAL_MS / 1000)
+		previous, latest = latest, await look()
+		if len(_changed(previous.cells, latest.cells)) <= STILL_CELLS:
+			break
+	return latest
+
+
 def _changed(a: bytes, b: bytes) -> set[int]:
 	"""The cells whose brightness moved by more than CELL_NOISE; all of them when the screen was resized."""
 	if len(a) != len(b):

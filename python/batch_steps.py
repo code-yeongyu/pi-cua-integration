@@ -1,0 +1,137 @@
+"""The steps of a batch request, all parsed before the first one runs, so a malformed step changes nothing."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Final
+
+from . import ax_actions, ax_tree, list_reorder
+from .ax_api import AxUnavailableError
+from .ax_session import text_param
+from .batch_dialogs import Rule
+from .input_actions import Kind, Point
+
+MAX_STEPS: Final = 32
+WAIT_DEFAULT_MS: Final = 3000
+WAIT_MAX_MS: Final = 15000
+
+Action = Callable[[], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class Input:
+	"""A pointer or keyboard step: its kind, the target point it acts at first (None for text and keys), its run."""
+
+	kind: Kind
+	point: Point | None
+	run: Action
+
+
+ParseInput = Callable[[str, Mapping[str, Any]], Input]
+
+
+@dataclass(frozen=True, slots=True)
+class AxAct:
+	request: ax_actions.ActRequest
+
+
+@dataclass(frozen=True, slots=True)
+class Reorder:
+	request: list_reorder.ReorderRequest
+
+
+@dataclass(frozen=True, slots=True)
+class WaitFor:
+	selector: ax_tree.Selector
+	gone: bool
+	timeout_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class WaitScreen:
+	timeout_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class Expect:
+	selector: ax_tree.Selector
+	gone: bool
+
+
+Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect
+ACTIONS: Final = (Input, AxAct, Reorder)
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+	"""Parsed steps, how to observe the end (a settled screenshot, the tree's changes, or both), and the on_dialog rule."""
+
+	steps: tuple[Step, ...]
+	screenshot: bool
+	tree: bool
+	rule: Rule | None = None
+
+
+def parse(params: Mapping[str, Any], parse_input: ParseInput, *, on_host: bool, tree_seen: bool) -> Plan:
+	"""Parse every step; screenshots default on for pixel-only batches, the tree whenever steps use it or did."""
+	raw = params.get("steps")
+	if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_STEPS:
+		raise ValueError(f"steps must be a list of 1 to {MAX_STEPS} steps.")
+	rule = Rule.parse(params.get("on_dialog"))
+	if rule is not None and not on_host:
+		raise AxUnavailableError("on_dialog reads the accessibility tree, which only the macOS host has in localhost mode.")
+	steps = tuple(_parse_step(index, step, parse_input, on_host) for index, step in enumerate(raw))
+	uses_tree = any(isinstance(step, (AxAct, Reorder, WaitFor, Expect)) for step in steps)
+	screenshot = params.get("screenshot")
+	tree = on_host and (uses_tree or tree_seen)
+	return Plan(steps, not uses_tree if screenshot is None else screenshot is True, tree, rule)
+
+
+def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) -> Step:
+	if not isinstance(raw, Mapping):
+		raise ValueError(f"Step {index + 1}: expected an object with a 'do' field.")
+	kind = str(raw.get("do", ""))
+	reads_tree = kind in ("ax_act", "reorder", "expect") or (kind == "wait_for" and not raw.get("screen_change"))
+	if reads_tree and not on_host:
+		raise AxUnavailableError(
+			f"Step {index + 1} ({kind}) needs the accessibility tree, which only the macOS host has in localhost mode;"
+			+ " use pixel steps on this target."
+		)
+	try:
+		match kind:
+			case "click" | "move" | "drag" | "type" | "key" | "scroll":
+				return parse_input(kind, raw)
+			case "ax_act":
+				return AxAct(ax_actions.ActRequest.parse(raw))
+			case "reorder":
+				return Reorder(list_reorder.ReorderRequest.parse(raw))
+			case "wait_for" if raw.get("screen_change"):
+				if any(raw.get(field) is not None for field in ("name", "role", "value", "gone")):
+					raise ValueError("a screen_change wait takes no name, role, value or gone.")
+				return WaitScreen(_timeout(raw))
+			case "wait_for":
+				return WaitFor(_selector(raw), raw.get("gone") is True, _timeout(raw))
+			case "expect":
+				return Expect(_selector(raw), raw.get("gone") is True)
+			case _:
+				raise ValueError(f"unknown step {kind!r}.")
+	except (ValueError, TypeError) as error:
+		raise ValueError(f"Step {index + 1}: {error}") from error
+	except LookupError as error:
+		raise ValueError(f"Step {index + 1}: missing field {error}.") from error
+
+
+def _selector(raw: Mapping[str, Any]) -> ax_tree.Selector:
+	value = raw.get("value")
+	selector = ax_tree.Selector(text_param(raw.get("name")), text_param(raw.get("role")), value if isinstance(value, str) else None)
+	if selector == ax_tree.Selector():
+		raise ValueError("name, role or value is required.")
+	return selector
+
+
+def _timeout(raw: Mapping[str, Any]) -> int:
+	timeout = raw.get("timeout_ms", WAIT_DEFAULT_MS)
+	if isinstance(timeout, bool) or not isinstance(timeout, int) or not 0 <= timeout <= WAIT_MAX_MS:
+		raise ValueError(f"timeout_ms must be a whole number from 0 to {WAIT_MAX_MS}.")
+	return timeout

@@ -125,7 +125,7 @@ def _is_field(values: dict[str, Any]) -> bool:
 def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 	"""Open the element's menu and press the item titled value (exactly, else the one title containing it)."""
 	shown = ax_tree.label(node)
-	if node.value is not None and node.value.casefold() == value.casefold():
+	if node.value is not None and ax_tree.fold(node.value) == ax_tree.fold(value):
 		return f"{shown} already shows {ax_tree.quote(node.value)}."
 	try:
 		api.perform(node.element, "AXPress", MENU_OPEN_TIMEOUT_S)
@@ -136,9 +136,9 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 	if menu is None:
 		raise ElementError(f"Pressing {shown} opened no menu; press it, then press the item from cua_ui_tree.")
 	items = _menu_items(api, menu)
-	wanted = value.casefold()
-	exact = [item for item in items if item[1].casefold() == wanted]
-	partial = [item for item in items if wanted in item[1].casefold()]
+	wanted = ax_tree.fold(value)
+	exact = [item for item in items if ax_tree.fold(item[1]) == wanted]
+	partial = [item for item in items if wanted in ax_tree.fold(item[1])]
 	chosen = exact or (partial if len(partial) == 1 else [])
 	if not chosen:
 		api.perform(menu, "AXCancel")
@@ -159,7 +159,7 @@ def _chosen(api: Api, node: ax_tree.Node, menu: Any, title: str, waiting: Waitin
 		raise ElementError(f"{shown} kept its menu open after {ax_tree.quote(title)} was pressed; it was closed unchosen.")
 	if node.role == "AXPopUpButton":
 		now = str(api.read(node.element, ("AXValue",)).get("AXValue", ""))
-		if now.casefold() != title.casefold():
+		if ax_tree.fold(now) != ax_tree.fold(title):
 			raise ElementError(f"{ax_tree.quote(title)} was pressed, but {shown} shows {ax_tree.quote(now)}.")
 	return f"Picked {ax_tree.quote(title)} in {shown}."
 

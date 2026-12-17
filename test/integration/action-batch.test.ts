@@ -3,6 +3,27 @@ import { describe, expect, it } from "vitest";
 import { AX_FAKES, FORM, TASKS } from "./ax-fakes.js";
 import { runPythonSnippet } from "./python-snippet.js";
 
+/** The form with a Next button that raises a permission sheet; either answer closes it and shows step 2. */
+const PERMISSION = `${FORM}
+next_button = El("AXButton", AXTitle="Next", AXPosition=(400.0, 320.0), AXSize=(80.0, 24.0))
+group.children.append(next_button)
+asks = El("AXStaticText", AXValue="\\u201cBenchLab\\u201d would like to access your Photos.", AXPosition=(320.0, 340.0), AXSize=(200.0, 20.0))
+deny = El("AXButton", AXTitle="Don\\u2019t Allow", AXPosition=(320.0, 400.0), AXSize=(90.0, 24.0))
+allow = El("AXButton", AXTitle="Allow", AXPosition=(420.0, 400.0), AXSize=(90.0, 24.0))
+prompt = El("AXSheet", asks, deny, allow, AXDescription="alert", AXPosition=(300.0, 300.0), AXSize=(400.0, 200.0))
+step_two = El("AXStaticText", AXValue="Step 2", AXPosition=(100.0, 100.0), AXSize=(60.0, 20.0))
+next_button.on_press = lambda: window.children.append(prompt)
+
+def answered():
+	window.children.remove(prompt)
+	group.children.append(step_two)
+
+deny.on_press = answered
+allow.on_press = answered
+run(test_daemon.handle_ui_tree(localhost))
+`;
+const ASKS = "\u201cBenchLab\u201d would like to access your Photos.";
+
 describe("batches of steps", () => {
 	it("#given a click, typing, a check that misses and a key #when the batch runs #then the steps run in order up to the check and the key is never pressed", async () => {
 		// given
@@ -64,6 +85,130 @@ result = run(test_daemon.handle_batch({**localhost, "steps": [
 			ok: [true, true, true, true],
 		});
 	});
+
+	it("#given a press that raises a permission sheet #when the next step names nothing in it #then the batch stops before that step, says what the sheet asks and offers, and lists the sheet with ids", async () => {
+		// given
+		const source = `${PERMISSION}
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "name": "Next", "action": "press"},
+	{"do": "ax_act", "id": "e2", "action": "set_value", "value": "Bob"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "steps": result["steps"], "tree": elements(result["tree"])}))
+`);
+		// then
+		expect(result).toEqual({
+			events: [["perform", "Next", "AXPress"]],
+			steps: [
+				{ ok: true, ms: 0, detail: 'Pressed AXButton "Next".' },
+				{
+					ok: false,
+					ms: 0,
+					error: `Not run: a sheet "${ASKS}" with the buttons "Don\u2019t Allow", "Allow" came up after step 1; answer it with cua_ax_act, or pass onDialog.`,
+				},
+			],
+			tree: [
+				'[e8] AXSheet "alert" @250,200 200x100',
+				`[e9] AXStaticText "${ASKS}" @210,175 100x10`,
+				'[e10] AXButton "Don\u2019t Allow" @182,206 45x12 [press]',
+				'[e11] AXButton "Allow" @232,206 45x12 [press]',
+			],
+		});
+	});
+
+	it("#given on_dialog names Don't Allow with a straight quote #when a press raises the permission sheet #then the batch presses Don\u2019t Allow, notes it on that step and goes on", async () => {
+		// given
+		const source = `${PERMISSION}
+result = run(test_daemon.handle_batch({**localhost, "on_dialog": {"press": "Don't Allow"}, "steps": [
+	{"do": "ax_act", "name": "Next", "action": "press"},
+	{"do": "wait_for", "name": "Step 2"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"]], "answered": result["steps"][0].get("answered")}))
+`);
+		// then
+		expect(result).toEqual({
+			events: [
+				["perform", "Next", "AXPress"],
+				["perform", "Don\u2019t Allow", "AXPress"],
+			],
+			ok: [true, true],
+			answered: [`answered a sheet "${ASKS}" with "Don\u2019t Allow"`],
+		});
+	});
+
+	it("#given every switch raises a save sheet #when on_dialog presses Save #then each sheet is answered in turn and every step runs", async () => {
+		// given
+		const source = `${FORM}
+def save_sheet():
+	save = El("AXButton", AXTitle="Save", AXPosition=(420.0, 380.0), AXSize=(90.0, 24.0))
+	discard = El("AXButton", AXTitle="Don\\u2019t Save", AXPosition=(420.0, 410.0), AXSize=(90.0, 24.0))
+	sheet = El("AXSheet", save, discard, AXDescription="alert", AXPosition=(300.0, 300.0), AXSize=(400.0, 200.0))
+	save.on_press = lambda: window.children.remove(sheet)
+	window.children.append(sheet)
+
+for title, left in (("Row 2", 100.0), ("Row 3", 200.0), ("Done", 300.0)):
+	group.children.append(El("AXButton", AXTitle=title, AXPosition=(left, 500.0), AXSize=(80.0, 24.0), on_press=save_sheet))
+result = run(test_daemon.handle_batch({**localhost, "on_dialog": {"press": "Save"}, "steps": [
+	{"do": "ax_act", "name": "Row 2", "action": "press"},
+	{"do": "ax_act", "name": "Row 3", "action": "press"},
+	{"do": "ax_act", "name": "Done", "action": "press"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"pressed": [event[1] for event in events], "answers": [len(step.get("answered", [])) for step in result["steps"]]}))
+`);
+		// then
+		expect(result).toEqual({
+			pressed: ["Row 2", "Save", "Row 3", "Save", "Done", "Save"],
+			answers: [1, 1, 1],
+		});
+	});
+
+	it.each([
+		{
+			background: false,
+			events: [
+				["activate", 42, [0, 0, 2560, 1662]],
+				["click", 21, 41],
+				["perform", "Remember me", "AXPress"],
+			],
+			front: ["Brought BenchLab to the front first.", null],
+		},
+		{
+			background: true,
+			events: [
+				["click", 21, 41],
+				["perform", "Remember me", "AXPress"],
+			],
+			front: [null, null],
+		},
+	])(
+		"#given another app in front and background $background #when a batch clicks in BenchLab's window and presses one of its controls #then BenchLab comes to the front once, before the click, only when not in the background",
+		async ({ background, events, front }) => {
+			// given
+			const source = `${FORM}
+ax.front = 7
+benchlab = {**localhost, "app": "BenchLab", "background": ${background ? "True" : "False"}}
+run(test_daemon.handle_ui_tree(benchlab))
+result = run(test_daemon.handle_batch({**benchlab, "steps": [
+	{"do": "click", "x": 10, "y": 20},
+	{"do": "ax_act", "id": "e3", "action": "press"},
+]}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "front": [step.get("front") for step in result["steps"]]}))
+`);
+			// then
+			expect(result).toEqual({ events, front });
+		},
+	);
 
 	it.each([
 		{
