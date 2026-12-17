@@ -10,7 +10,7 @@ export const UiTreeParams = Type.Object(
 		app: Type.Optional(
 			Type.String({
 				description:
-					"Read this app's window instead of the frontmost one (e.g. 'BenchLab'), without bringing it to the front. Later cua_ax_act and cua_batch steps act in the same app and bring it to the front first, unless localhost.background is set.",
+					"Read this app's window instead of the frontmost one (e.g. 'BenchLab'); the app comes to the front first unless localhost.background is set, so its window shows all it has. Later cua_ax_act and cua_batch steps act in the same app.",
 			}),
 		),
 		query: Type.Optional(
@@ -53,7 +53,7 @@ export function createUiTreeTool(manager: SandboxManager, client: CuaClient): To
 				since: params.since,
 				maxNodes: params.maxNodes,
 			});
-			return textResult(tree.text);
+			return textResult(tree.front === undefined ? tree.text : `${tree.front}\n${tree.text}`);
 		},
 	});
 }

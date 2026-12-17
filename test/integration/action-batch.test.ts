@@ -193,9 +193,9 @@ print(json.dumps({"pressed": [event[1] for event in events], "answers": [len(ste
 		async ({ background, events, front }) => {
 			// given
 			const source = `${FORM}
-ax.front = 7
 benchlab = {**localhost, "app": "BenchLab", "background": ${background ? "True" : "False"}}
 run(test_daemon.handle_ui_tree(benchlab))
+ax.front = 7
 result = run(test_daemon.handle_batch({**benchlab, "steps": [
 	{"do": "click", "x": 10, "y": 20},
 	{"do": "ax_act", "id": "e3", "action": "press"},
@@ -321,9 +321,9 @@ print(json.dumps([base64.b64decode(shot["data_b64"]).decode(), shot["settle"], "
 		async ({ background, activated, front }) => {
 			// given
 			const source = `${TASKS}
-ax.front = 7
 benchlab = {**localhost, "app": "BenchLab", "background": ${background ? "True" : "False"}}
 run(test_daemon.handle_ui_tree(benchlab))
+ax.front = 7
 wanted = ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"]
 result = run(test_daemon.handle_batch({**benchlab, "steps": [
 	{"do": "reorder", "id": "e1", "order": wanted},

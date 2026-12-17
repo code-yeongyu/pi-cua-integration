@@ -6,7 +6,84 @@ import { describe, expect, it } from "vitest";
 import { AX_FAKES, FORM, TASKS } from "./ax-fakes.js";
 import { daemonPath, pythonExecutable, runPythonSnippet } from "./python-snippet.js";
 
+/**
+ * BenchLab with a web page that WebKit fills in only once its window is active: until the second read after BenchLab
+ * comes to the front, the page is an empty group.
+ */
+const NORTHWIND = `${AX_FAKES}
+page = El("AXGroup", AXDescription="Northwind Weekly page", AXPosition=(100.0, 100.0), AXSize=(600.0, 400.0))
+status = El("AXStaticText", AXValue="Status", AXPosition=(100.0, 520.0), AXSize=(60.0, 20.0))
+window = El("AXWindow", page, status, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+email = El("AXTextField", AXDescription="Email address", AXValue="", AXPosition=(200.0, 200.0), AXSize=(200.0, 22.0))
+ax = FakeAx(window)
+activate = ax.activate
+
+def fill_in():
+	email.attributes["AXParent"] = page
+	page.children.append(email)
+
+def activate_and_fill(pid, frame):
+	activate(pid, frame)
+	ax.later(2, fill_in)
+
+ax.activate = activate_and_fill
+test_daemon = host_daemon(ax)
+`;
+const EMPTY_PAGE = [
+	'[e1] AXGroup "Northwind Weekly page" @200,150 300x200',
+	'[e2] AXStaticText "Status" @65,265 30x10',
+];
+
 describe("accessibility tree snapshots", () => {
+	it.each([
+		{
+			condition: "another app in front",
+			front: 7,
+			background: false,
+			activated: [["activate", 42, null]],
+			note: "Brought BenchLab to the front first.",
+			lines: [
+				'[e1] AXGroup "Northwind Weekly page" @200,150 300x200',
+				'[e3] AXTextField "Email address" ="" @150,105 100x11 [set_value]',
+				'[e2] AXStaticText "Status" @65,265 30x10',
+			],
+			waited: 0.25,
+		},
+		{
+			condition: "another app in front and background",
+			front: 7,
+			background: true,
+			activated: [],
+			note: null,
+			lines: EMPTY_PAGE,
+			waited: 0,
+		},
+		{
+			condition: "BenchLab already in front",
+			front: 42,
+			background: false,
+			activated: [],
+			note: null,
+			lines: EMPTY_PAGE,
+			waited: 0,
+		},
+	])(
+		"#given $condition and a page that fills in once BenchLab is active #when BenchLab's tree is read #then BenchLab comes to the front first only when needed, and only then a sparse first read is read again",
+		async ({ front, background, activated, note, lines, waited }) => {
+			// given
+			const source = `${NORTHWIND}
+ax.front = ${front}
+result = run(test_daemon.handle_ui_tree({"target_kind": "localhost", "app": "BenchLab", "background": ${background ? "True" : "False"}}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "note": result.get("front"), "lines": elements(result), "waited": test_daemon._clock.t}))
+`);
+			// then
+			expect(result).toEqual({ events: activated, note, lines, waited });
+		},
+	);
+
 	it("#given a form whose field has the focus #when the tree is read #then each control is one line with its id, name, value, pixel centre and size, actions and state", async () => {
 		// given
 		const source = `${FORM}

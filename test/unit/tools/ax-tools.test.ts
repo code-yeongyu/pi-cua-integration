@@ -21,6 +21,17 @@ describe("cua_ui_tree", () => {
 		]);
 		expect(result.content).toEqual([{ type: "text", text: TREE.text }]);
 	});
+
+	it("#given the daemon brought the app to the front before reading #when the tree is asked for #then the result says so above the tree", async () => {
+		// given
+		const front = "Brought BenchLab to the front first.";
+		const { daemon } = fakeDaemon(() => ({ ...TREE, front }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		const result = await run(tools, "cua_ui_tree", { app: "BenchLab" });
+		// then
+		expect(result.content).toEqual([{ type: "text", text: `${front}\n${TREE.text}` }]);
+	});
 });
 
 describe("cua_batch", () => {

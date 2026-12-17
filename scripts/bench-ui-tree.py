@@ -10,7 +10,8 @@
 # ─── How to run ───
 # With the interpreter that runs the pi-cua daemon (it needs pyobjc and the Accessibility permission):
 #   ~/.omo/cua-venv/bin/python scripts/bench-ui-tree.py [--app Finder] [--max-nodes 250] [--iterations 33]
-# It reads the accessibility tree and takes one screenshot; it never presses, types or moves the pointer.
+# It reads the accessibility tree and takes one screenshot; it never presses, types, moves the pointer or brings an
+# app to the front (it reads as localhost.background does).
 """Time cua_ui_tree end to end through Daemon.handle_ui_tree, read-only."""
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ async def bench(app: str | None, max_nodes: int | None, iterations: int) -> None
 			return object()
 
 	daemon = ReadOnlyDaemon()
-	params: dict[str, Any] = {"target_kind": "localhost", "app": app, "max_nodes": max_nodes}
+	params: dict[str, Any] = {"target_kind": "localhost", "app": app, "max_nodes": max_nodes, "background": True}
 	tree, cold_ms = await timed(daemon, params)
 	full: list[float] = []
 	unchanged: list[float] = []

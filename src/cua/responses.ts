@@ -38,10 +38,11 @@ export interface ShellResult {
 	readonly exitCode: number;
 }
 
-/** A window's accessibility tree as text, and its revision for a later `since`. */
+/** A window's accessibility tree as text, its revision for a later `since`, and whether its app came to the front. */
 export interface UiTree {
 	readonly text: string;
 	readonly revision: number;
+	readonly front: string | undefined;
 }
 
 /**
@@ -204,6 +205,7 @@ export function decodeUiTree(value: unknown): UiTree {
 	return {
 		text: expectString(record["text"], "ui_tree", "text"),
 		revision: expectNumber(record["revision"], "ui_tree", "revision"),
+		front: optionalString(record["front"], "ui_tree", "front"),
 	};
 }
 

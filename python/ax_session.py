@@ -19,6 +19,9 @@ from .screen_geometry import Geometry
 
 HISTORY: Final = 8
 MAX_NODES: Final = 2000
+# A read of fewer elements than this, or with an empty group, looks unfinished right after its app came to the front.
+SPARSE_NODES: Final = 10
+SPARSE_SETTLE_S: Final = 0.25
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +55,12 @@ class Snapshot:
 	lines: dict[str, str]
 	notes: tuple[str, ...]
 	placed: bool
+	hollow: int = 0
+
+	@property
+	def sparse(self) -> bool:
+		"""Whether the read looks unfinished: few elements, or a listed group or web area with nothing in it."""
+		return len(self.nodes) < SPARSE_NODES or self.hollow > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,9 +101,8 @@ class AxSession:
 	def latest(self) -> dict[str, str] | None:
 		return self._history.get(self._revision)
 
-	def tree(self, request: TreeRequest, geometry: Geometry | None) -> dict[str, Any]:
-		"""Answer cua_ui_tree; later actions and batch steps read the same app's window."""
-		snapshot = self.read(request.app, geometry, request.limits)
+	def tree(self, request: TreeRequest, snapshot: Snapshot) -> dict[str, Any]:
+		"""Answer cua_ui_tree with a read of its window; later actions and batch steps read the same app's window."""
 		self.app = request.app
 		return self.answer(snapshot, since=request.since, query=request.query)
 
@@ -107,7 +115,7 @@ class AxSession:
 		nodes = self._publish(walk.nodes)
 		place = _placer(geometry)
 		lines = {element_id: ax_tree.line(node, element_id, place) for element_id, node in nodes.items()}
-		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None)
+		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None, walk.hollow)
 
 	def answer(self, snapshot: Snapshot, *, since: int | None, query: str | None = None) -> dict[str, Any]:
 		"""Make a snapshot the latest revision, and describe it: every line, or the lines changed since a revision."""

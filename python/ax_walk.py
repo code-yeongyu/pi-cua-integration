@@ -21,6 +21,8 @@ from .ax_api import AxCallError
 LEAD_DEPTH: Final = 1
 # The focus is placed under the window through its parents, at most this many levels up.
 FOCUS_DEPTH: Final = 40
+# A listed group or web area with nothing in it may still be filling in, as a web view in a window that was not active.
+HOLLOW_ROLES: Final = frozenset({"AXGroup", "AXWebArea", "AXScrollArea"})
 _ROW_ATTRIBUTES: Final = ("AXRows", "AXVisibleRows")
 
 
@@ -36,11 +38,13 @@ class Limits:
 
 @dataclass(frozen=True, slots=True)
 class Walk:
-	"""The listed elements in tree order, how many elements were read, and what the walk left out."""
+	"""The listed elements in tree order, how many elements were read, what the walk left out, and how many listed
+	groups or web areas had nothing in them."""
 
 	nodes: tuple[ax_tree.Node, ...]
 	visited: int
 	notes: tuple[str, ...]
+	hollow: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +66,7 @@ def walk(
 	queue = deque(_Pending(root, (index,)) for index, root in enumerate(roots))
 	nodes: list[ax_tree.Node] = []
 	row_texts: dict[tuple[int, ...], frozenset[str]] = {}
-	visited = unreadable = trimmed = 0
+	visited = unreadable = trimmed = hollow = 0
 	notes: list[str] = []
 	while lead or queue:
 		if visited >= limits.nodes or now() >= deadline:
@@ -81,11 +85,14 @@ def walk(
 		if node.role in ax_tree.ROW_ROLES:
 			node = replace(node, index=node.index or pending.path[-1] + 1)
 			row_texts[node.path] = frozenset(node.name.split(" | "))
-		if ax_tree.listed(node) and not _repeats_row(node, row_texts):
+		listed = ax_tree.listed(node) and not _repeats_row(node, row_texts)
+		if listed:
 			nodes.append(node)
 		if len(pending.path) >= limits.depth:
 			continue
 		children = _children(reader, node, values)
+		if listed and not children and node.role in HOLLOW_ROLES:
+			hollow += 1
 		trimmed += max(0, len(children) - limits.children)
 		heads_list = node.role in ax_tree.LIST_ROLES and pending.element in toward
 		lead_to = pending.lead_to or (len(pending.path) + LEAD_DEPTH if heads_list else 0)
@@ -98,7 +105,7 @@ def walk(
 	if unreadable:
 		notes.append(f"{unreadable} elements could not be read")
 	nodes.sort(key=lambda node: node.path)
-	return Walk(tuple(nodes), visited, tuple(notes))
+	return Walk(tuple(nodes), visited, tuple(notes), hollow)
 
 
 def _above(reader: ax_tree.Reader, focus: Any, roots: Sequence[Any]) -> frozenset[Any]:

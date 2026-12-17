@@ -345,7 +345,15 @@ class Daemon:
 			)
 		target = await self._resolve_target(params)
 		request = ax_session.TreeRequest.parse(params)
-		return await asyncio.to_thread(self._ax.tree, request, await self._ax_geometry(target))
+		front = await self._desk(params).front_app(request.app)
+		geometry = await self._ax_geometry(target)
+		snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
+		if front is not None and snapshot.sparse:
+			# An app that just came to the front may still be filling in its window, as a web view does once active.
+			await self._clock.sleep(ax_session.SPARSE_SETTLE_S)
+			snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
+		tree = self._ax.tree(request, snapshot)
+		return tree if front is None else {**tree, "front": front}
 
 	async def handle_batch(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
