@@ -21,7 +21,8 @@ and shell command happens on the real OS.
 {
   "mode": "localhost",
   "localhost": {
-    "confirmDestructive": true
+    "confirmDestructive": true,
+    "background": false   // true while you keep using the Mac yourself
   }
 }
 ```
@@ -34,7 +35,19 @@ and shell command happens on the real OS.
 and act on any app's window through macOS accessibility, also windows that
 are not in front, without moving the pointer; they need the Accessibility
 permission below and pyobjc's ApplicationServices, which cua's macOS input
-stack (pynput) already installs. The actions of
+stack (pynput) already installs.
+
+A click, hover or drag first brings the app whose window is under the
+pointer to the front, and an accessibility action or a list reorder the
+app of the latest tree, once per call and only when another app is there;
+the result says `Brought <app> to the front first.` That is what your own
+first click on a background window does, and an app that is not in front
+shows no tooltips.
+A click, drag or scroll also waits until the pointer has reached its point
+before the button goes down. Set `"background": true` while you keep using
+the Mac yourself: then nothing is brought to the front, and accessibility
+actions work on background windows without taking the focus (prefer them
+then; a pixel click on a background window still brings it forward). The actions of
 one message run in order and stop at the first failure, so a click that
 missed cannot send the text typed after it to another window on your
 desktop. For host shell execution use Pi's built-in

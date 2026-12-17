@@ -37,6 +37,9 @@ Both are optional. When neither exists the defaults apply (local mode, Linux XFC
 | Key                   | Type    | Default |
 |-----------------------|---------|---------|
 | `confirmDestructive`  | boolean | `true`  |
+| `background`          | boolean | `false` |
+
+With `background: false`, a click, hover or drag first brings the app whose window is under the pointer to the front, and an accessibility action or a `reorder` batch step the app of the latest tree, as a person's first click would. Set `background: true` while you keep using the Mac yourself: then nothing is brought to the front, and accessibility actions work on windows in the background without taking the focus.
 
 ## `cloud`
 
@@ -92,7 +95,9 @@ For each top-level key, project overrides global by **replacing** the correspond
   },
 
   "localhost": {
-    "confirmDestructive": true
+    "confirmDestructive": true,
+    // true: the user keeps the front app; nothing is brought forward before input.
+    "background": false
   },
 
   "cloud": {

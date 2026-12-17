@@ -42,6 +42,8 @@ A press goes where the pointer is: a click, scroll or drag first moves the point
 
 Tools that change the target (the input tools, `cua_ax_act`, `cua_batch` and `cua_sandbox_start` / `cua_sandbox_stop`) run sequentially, so the actions of one message happen in the order they were written. `cua_screenshot`, `cua_ui_tree` and `cua_sandbox_list` may run in parallel.
 
+On a macOS host in localhost mode, a click, hover or drag (`cua_click`, `cua_move`, `cua_drag` and the same `cua_batch` steps) first brings the app whose window is under the pointer to the front, and `cua_ax_act`, `ax_act` and `reorder` steps the app of the latest `cua_ui_tree`: once per call, only when another app is in front, and only for app windows (menus, the menu bar, the Dock and panels take input as they are). The result says `Brought <app> to the front first.` Set `localhost.background` to leave the front app to the user. A press still waits for the pointer, as above, after its app came to the front.
+
 ### `cua_screenshot`
 
 ```jsonc
@@ -72,7 +74,7 @@ cua_click({
 cua_move({ x: number, y: number, screenshot?: boolean, sandbox?: string })
 ```
 
-Moves the pointer without clicking, for hover effects (toolbars, tooltips, menus that open on hover).
+Moves the pointer without clicking, for hover effects (toolbars, tooltips, menus that open on hover). A tooltip shows about a second after the pointer rests and only in the app in front; `cua_batch` with a `move` step and then `{ do: "wait_for", screenChange: true, timeoutMs: 3000 }` returns the screenshot that shows it.
 
 ### `cua_drag`
 
@@ -153,7 +155,7 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
 - A table or outline row reads `[e30] AXRow #2 "Banana" @640,412 280x24 [select] selected`: its place from the top (`#1` first), the first text of each of its cells joined by ` | `, its centre and size. Cell text that only repeats the row gets no line of its own.
 - Text with a label of its own shows its text as its value: `[e8] AXStaticText "Status" ="Done"`.
 
-Controls, text, named groups and toolbars, lists, sheets, popovers and menus get lines; unnamed containers do not. Each result carries a revision that stays the same while nothing changes. With `since`, only the lines that changed come back: `+` new, `~` changed, `-` gone.
+Controls, text, named groups and toolbars, icons with a description or tooltip, lists, sheets, popovers and menus get lines; unnamed containers and bare icons do not. A button or field without a label is named by its subrole's description (`AXButton "close button"`). When the app's focused window is a sheet or dialog, that is what the tree lists, headed `Sheet of <app>` or `Dialog "<title>" of <app>`. Each result carries a revision that stays the same while nothing changes. With `since`, only the lines that changed come back: `+` new, `~` changed, `-` gone.
 
 ### `cua_ax_act`
 
@@ -167,7 +169,7 @@ cua_ax_act({
 })
 ```
 
-The element must still have the role and name it was listed with; otherwise the call fails and nothing is done. `set_value` works by role: a text field is focused and takes the text; a pop-up or menu button opens its menu and presses the item with that title (exact, else the one title containing it; the menu is cancelled when none matches); a checkbox or radio button is pressed only when it is not in that state (`on` / `off`); a slider or stepper takes a number. `select` makes a table or outline row the selected one, as a click would (the list's `AXSelectedRows`, else the row's `AXSelected`); when the app keeps its selection, often to show a dialog first, the result says so. On a row, `focus` and `set_value` act on the row's first editable cell. No action moves the pointer or types, so they work on windows in the background.
+The element must still have the role and name it was listed with; otherwise the call fails and nothing is done. `set_value` works by role: a text field is focused and takes the text; a pop-up or menu button opens its menu and presses the item with that title (exact, else the one title containing it; the menu is cancelled when none matches); a checkbox or radio button is pressed only when it is not in that state (`on` / `off`); a slider or stepper takes a number. A pop-up's pick waits, at most 1 s, until its menu has closed and fails when the pop-up does not show the item, cancelling a menu that stayed open: AppKit takes the item only after the menu's closing flash. `select` makes a table or outline row the selected one, as a click would (the list's `AXSelectedRows`, else the row's `AXSelected`); when the app keeps its selection, often to show a dialog first, the result says so. On a row, `focus` and `set_value` act on the row's first editable cell. No action moves the pointer or types. Unless `localhost.background` is set, the app is brought to the front first; with it, the actions work on windows in the background without taking the focus.
 
 The result says what was done, then the tree's changes since the latest tree once it holds still (read 60 ms after the action and every 100 ms, at most 600 ms). `screenshot: true` adds a settled screenshot. A call is a one-step `cua_batch`.
 
@@ -190,6 +192,7 @@ cua_batch({
   ],
   app?: string,         // the app accessibility steps read; default: the latest cua_ui_tree's
   screenshot?: boolean,
+  onDialog?: { press: string | string[] },  // macOS host: the button that answers a sheet or alert
   sandbox?: string
 })
 ```
@@ -198,7 +201,9 @@ Every step is parsed before the first one runs, so a coordinate outside the late
 
 `reorder` puts the rows of a table, outline or list (named by its id, or by a row in it) in the order of `order`, which names rows as `cua_ui_tree` shows them; rows not named keep their order below the named ones. It brings the list's app to the front unless it is there, then drags one row at a time, planned from the order the list shows at that moment: the rows of a longest run already in order stay, and the first other row goes right below the row it should follow, released an eighth of a row inside the top of the row below that gap (inside the bottom of the last row for the end). After each drop it reads the list every 40 ms until the order changes (at most 1 s) and two reads agree (at most 0.5 s more). A drag that changes nothing is tried once more at a slower pace before the step fails; it also fails after twice as many drags as named rows, or when a row it needs is scrolled out of view. The step's detail says how many drags it took and what the list reads. The call may last 4 s longer per named row. The batch stops at the first step that fails, whose wait runs out (`timeoutMs`, default 3000, at most 15000) or whose `expect` misses, and answers with one line per step that ran. Element steps name elements as `cua_ui_tree` lists them: `name` is contained in the name (any case), `role` with or without `AX`, `value` exactly as shown; `ax_act` by name must match one element (an exact name wins).
 
-The end is observed once: with `screenshot` (default true when no step uses the accessibility tree) a screenshot settled after the last action; on the macOS host, when a step uses the tree or a tree was read before, the tree's changes since the latest tree. A failed step does not throw: the result reports it, and the rest of the message's actions are skipped as after any failed action.
+On the macOS host, after each step that acts on the app (every input but `move` and `scroll`, every `ax_act` and `reorder`) the batch gives the app 60 ms to show a dialog, then looks at its focused window, and it looks again on every poll of a `wait_for`. A sheet or dialog that was not open before is planned for when the next step names an element in it (`ax_act` or `reorder` by name, `wait_for` or `expect` of an element). Otherwise `onDialog` presses the first of its names that the dialog offers as a button (exact name, else the one name containing it; any case, straight quotes matching curly ones), waits up to 2 s for the dialog to close and goes on, noting `answered ...` on the step; it answers at most 8 dialogs per batch. Without a rule or a matching button, the batch stops: the next step reports `Not run: a sheet "<what it asks>" with the buttons ... came up after step N`, and a `wait_for` that was polling reports the dialog as its failure.
+
+The end is observed once: with `screenshot` (default true when no step uses the accessibility tree) a screenshot settled after the last action; on the macOS host, when a step uses the tree, a tree was read before, or a dialog stopped the batch, the tree's changes since the latest tree, or all of the sheet or dialog in focus at the end, with ids. A failed step does not throw: the result reports it, and the rest of the message's actions are skipped as after any failed action.
 
 ## Delegation
 

@@ -33,7 +33,8 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
 - `[e6]` is the id for `cua_ax_act` and `cua_batch`. An element keeps its id
   from one tree to the next.
 - `="Ada"` and `=on` are values. `help="..."` is the tooltip: read codes and
-  hints there instead of hovering.
+  hints there instead of hovering. Icons are listed by their description,
+  and unlabelled window buttons by what they are (`"close button"`).
 - `@170,166 40x12` is the centre and size in pixels of the latest
   screenshot, for `cua_click` or `cua_drag` when an element has no action.
 - `app: "BenchLab"` reads a window that is not in front; later actions use
@@ -43,6 +44,11 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
   [select] selected`: its place from the top, the text of its cells, and its
   centre. Select a row with `cua_ax_act` instead of clicking it. Text with a
   label of its own shows its text as a value: `AXStaticText "Status" ="Done"`.
+- An open sheet or dialog is what the app has in focus, so the tree lists
+  it (`Sheet of BenchLab`) instead of the window behind it.
+- A custom-drawn view is one line with nothing under it, such as an
+  `AXGroup` of icons: its parts and their tooltips are not in the tree.
+  Take a screenshot and hover them (see `cua_move`).
 
 Act on named controls with `cua_ax_act` instead of clicking pixels:
 
@@ -56,11 +62,14 @@ cua_ax_act({ id: "e30", action: "select" })                    // select a table
 
 On a row, `focus` and `set_value` act on the row's editable cell.
 
-It works on windows in the background without moving the pointer or taking
-the focus, and answers with the tree's changes, so a dialog it opens appears
-with ids for its buttons. Pass `screenshot: true` when you need to see the
-screen. An element whose role or name changed since the tree is refused:
-read the tree again.
+It never moves the pointer. Like a click, it first brings the app to the
+front when another app is there (the result says so), unless
+`localhost.background` is set; then it acts on the window in the background
+without taking the focus. It answers with the tree's changes, or with all of
+a sheet or dialog it opened, with ids for its buttons. Pass
+`screenshot: true` when you need to see the screen. An element whose role or
+name changed since the tree is refused: read the tree again. `set_value` on a
+pop-up waits until its menu has closed and the pop-up shows the item.
 
 ## Run a known sequence with cua_batch
 
@@ -90,6 +99,27 @@ cua_batch({ steps: [
   one that uses the tree answers with the tree's changes, and
   `screenshot: true` adds the image.
 
+### Dialogs that come up during a batch
+
+On a macOS host, a sheet or alert that comes up stops the batch before its
+next step, unless that step names an element in it (as the `wait_for` above
+does). The result says what the dialog asks and lists it with ids, so the
+next call answers it with `cua_ax_act`. When you expect one, such as an
+access prompt or a "save changes?" sheet on every switch, answer it inside
+the batch:
+
+```jsonc
+cua_batch({
+  onDialog: { press: "Don't Allow" },   // or a list, e.g. ["Save", "OK"]: the first one the dialog offers
+  steps: [ /* ... */ ]
+})
+```
+
+The button is pressed each time such a dialog comes up, and the batch goes
+on; the step it followed says `Then answered ...`. Names match in any case,
+and straight quotes match the curly ones apps show, so `Don't Allow` names a
+button drawn with a curly apostrophe.
+
 ## Reorder a list in one batch
 
 To put a list's rows in an order on a macOS host, read the tree once and send
@@ -110,6 +140,9 @@ cua_batch({ steps: [
 
 - Give the list's id and the rows' names as the tree shows them; rows left
   out keep their order below the named ones.
+- Like an `ax_act`, it brings the list's app to the front first unless
+  `localhost.background` is set, and a sheet a drop raises is a dialog like
+  any other in a batch: `onDialog` answers it, else the batch stops there.
 - The result lists the rows that moved and the status, so you can answer
   without another call.
 - When the tree shows no rows (a canvas or a web page), drag with
@@ -191,7 +224,10 @@ cua_click({ x: 320, y: 180, modifiers: ["cmd"] })      // add to a selection (ma
 
 Supported buttons: `left`, `right`, `middle`. Modifiers are held for the
 whole click: `shift`, `ctrl`, `alt`, `cmd` (Command on macOS, the
-Super/Windows key elsewhere).
+Super/Windows key elsewhere). On a macOS host the app whose window is under
+the pointer comes to the front first, so the first click is not spent
+activating a background window, and the button goes down only once the
+pointer is at the point.
 
 ## `cua_move`
 
@@ -202,6 +238,19 @@ cua_move({ x: 640, y: 12 })                            // hover a toolbar
 Moves the pointer without clicking, for anything that only appears on hover:
 toolbar actions, tooltips, menus that open on hover. The returned screenshot
 shows what the hover revealed.
+
+A tooltip shows about a second after the pointer rests, and only in the app
+in front; on a macOS host the pointer tools bring the app under the pointer
+to the front first. To read one in a single call, hover and wait for it:
+
+```jsonc
+cua_batch({ steps: [
+  { do: "move", x: 453, y: 138 },
+  { do: "wait_for", screenChange: true, timeoutMs: 3000 }   // returns the screenshot with the tooltip
+] })
+```
+
+Check the tree first: a tooltip it shows as `help="..."` needs no hover.
 
 ## `cua_drag`
 
