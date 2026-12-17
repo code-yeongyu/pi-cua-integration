@@ -212,6 +212,57 @@ print(json.dumps({"events": events, "front": [step.get("front") for step in resu
 
 	it.each([
 		{
+			call: "a batch",
+			request: 'handle_batch({**benchlab, "steps": [{"do": "click", "x": 10, "y": 20}]})',
+			front: 'result["steps"][0]["front"]',
+		},
+		{ call: "cua_click", request: 'handle_click({**benchlab, "x": 10, "y": 20})', front: 'result["front"]' },
+	])(
+		"#given another app in front and a host pointer that reads a move only a moment later #when $call clicks in BenchLab's window #then BenchLab comes to the front first and the press goes down once the pointer reads the click's point",
+		async ({ request, front }) => {
+			// given
+			const source = `${FORM}
+class LaggingHost(FakeHost):
+	"""cua on the host: a move reads a few looks later, and a press lands where the pointer reads then."""
+
+	def __init__(self):
+		super().__init__()
+		self.at, self.sent, self.reads = (0, 0), (0, 0), 0
+
+	def where(self):
+		self.reads += 1
+		if self.reads >= 3:
+			self.at = self.sent
+		return self.at
+
+	async def move(self, x, y):
+		self.sent, self.reads = (x, y), 0
+		events.append(["move", x, y])
+
+	async def click(self, x, y, button="left"):
+		events.append(["click", *self.at])
+
+ax.front = 7
+test_daemon = host_daemon(ax, host=LaggingHost())
+benchlab = {**localhost, "app": "BenchLab"}
+result = run(test_daemon.${request})
+`;
+			// when
+			const result = await runPythonSnippet(`${source}print(json.dumps({"events": events, "front": ${front}}))\n`);
+			// then
+			expect(result).toEqual({
+				events: [
+					["activate", 42, [0, 0, 2560, 1662]],
+					["move", 21, 41],
+					["click", 21, 41],
+				],
+				front: "Brought BenchLab to the front first.",
+			});
+		},
+	);
+
+	it.each([
+		{
 			case: "a click outside the latest screenshot in step 3",
 			target: '{"target_kind": "localhost"}',
 			steps: '[{"do": "type", "text": "a"}, {"do": "key", "keys": "Tab"}, {"do": "click", "x": 1280, "y": 0}]',
@@ -262,52 +313,112 @@ print(json.dumps([base64.b64decode(shot["data_b64"]).decode(), shot["settle"], "
 		expect(result).toEqual(["look 3", "settled", false]);
 	});
 
-	it("#given a list out of order in an app that is not in front #when a batch reorders it by its rows' names, presses Done and checks the status #then the app comes to the front, two drags put the rows in order, and the tree shows the new order and the status", async () => {
-		// given
-		const source = `${TASKS}
-ax.app.attributes["AXFrontmost"] = False
-run(test_daemon.handle_ui_tree(localhost))
+	it.each([
+		{ background: false, activated: [["activate", 42, null]], front: "Brought BenchLab to the front first." },
+		{ background: true, activated: [], front: null },
+	])(
+		"#given a list out of order in an app that is not in front and background $background #when a batch reorders it by its rows' names, presses Done and checks the status #then the app comes to the front first only when not in the background, two drags put the rows in order, and the tree shows the new order and the status",
+		async ({ background, activated, front }) => {
+			// given
+			const source = `${TASKS}
+ax.front = 7
+benchlab = {**localhost, "app": "BenchLab", "background": ${background ? "True" : "False"}}
+run(test_daemon.handle_ui_tree(benchlab))
 wanted = ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"]
-result = run(test_daemon.handle_batch({**localhost, "steps": [
+result = run(test_daemon.handle_batch({**benchlab, "steps": [
 	{"do": "reorder", "id": "e1", "order": wanted},
 	{"do": "ax_act", "name": "Done", "role": "button", "action": "press"},
 	{"do": "expect", "name": "Status", "value": "Done"},
 ]}))
 `;
-		// when
-		const result = await runPythonSnippet(`${source}
+			// when
+			const result = await runPythonSnippet(`${source}
 print(json.dumps({
 	"events": events,
-	"steps": [[step["ok"], step.get("detail")] for step in result["steps"]],
+	"steps": [[step["ok"], step.get("detail"), step.get("front")] for step in result["steps"]],
 	"order": tasks.names,
 	"tree": elements(result["tree"]),
 }))
 `);
+			// then
+			const wanted = ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"];
+			expect(result).toEqual({
+				events: [
+					...activated,
+					["down", 260, 362],
+					["up", 260, 276],
+					["down", 260, 218],
+					["up", 260, 348],
+					["perform", "Done", "AXPress"],
+				],
+				steps: [
+					[true, `Reordered AXTable "Task list" in 2 drags; it reads ${wanted.join(", ")}.`, front],
+					[true, 'Pressed AXButton "Done".', null],
+					[true, 'found AXStaticText "Status"', null],
+				],
+				order: wanted,
+				tree: [
+					'~ [e2] AXRow #1 "Print slides" @130,109 200x18 [select]',
+					'~ [e3] AXRow #2 "Test projector" @130,127 200x18 [select]',
+					'~ [e5] AXRow #4 "Send invites" @130,163 200x18 [select]',
+					'~ [e6] AXRow #5 "Order lunch" @130,181 200x18 [select]',
+					'~ [e8] AXStaticText "Status" ="Done" @140,207 100x10',
+				],
+			});
+		},
+	);
+
+	it("#given a list that raises a save sheet when a row is dropped #when a batch reorders it with onDialog pressing Save, then presses Done #then the sheet is answered after the reorder, which notes it, and Done is pressed", async () => {
+		// given
+		const source = `${TASKS}
+save = El("AXButton", AXTitle="Save", AXPosition=(420.0, 380.0), AXSize=(90.0, 24.0))
+discard = El("AXButton", AXTitle="Don\\u2019t Save", AXPosition=(420.0, 410.0), AXSize=(90.0, 24.0))
+sheet = El("AXSheet", save, discard, AXDescription="alert", AXPosition=(300.0, 300.0), AXSize=(400.0, 200.0))
+save.on_press = lambda: window.children.remove(sheet)
+plain_drop = tasks.drop
+
+def drop(start, end):
+	plain_drop(start, end)
+	window.children.append(sheet)
+
+tasks.drop = drop
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "on_dialog": {"press": "Save"}, "steps": [
+	{"do": "reorder", "id": "e1", "order": ["Print slides"]},
+	{"do": "ax_act", "name": "Done", "role": "button", "action": "press"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "steps": [[step["ok"], step.get("answered")] for step in result["steps"]]}))
+`);
 		// then
-		const wanted = ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"];
 		expect(result).toEqual({
 			events: [
-				["set", "BenchLab", "AXFrontmost", true],
-				["down", 260, 362],
-				["up", 260, 276],
-				["down", 260, 218],
-				["up", 260, 348],
+				["down", 260, 254],
+				["up", 260, 204],
+				["perform", "Save", "AXPress"],
 				["perform", "Done", "AXPress"],
 			],
 			steps: [
-				[true, `Reordered AXTable "Task list" in 2 drags; it reads ${wanted.join(", ")}.`],
-				[true, 'Pressed AXButton "Done".'],
-				[true, 'found AXStaticText "Status"'],
-			],
-			order: wanted,
-			tree: [
-				'~ [e2] AXRow #1 "Print slides" @130,109 200x18 [select]',
-				'~ [e3] AXRow #2 "Test projector" @130,127 200x18 [select]',
-				'~ [e5] AXRow #4 "Send invites" @130,163 200x18 [select]',
-				'~ [e6] AXRow #5 "Order lunch" @130,181 200x18 [select]',
-				'~ [e8] AXStaticText "Status" ="Done" @140,207 100x10',
+				[true, ['answered a sheet with "Save"']],
+				[true, null],
 			],
 		});
+	});
+
+	it("#given a row whose name has a curly apostrophe #when a batch reorders it naming it with a straight one #then that row moves to the top", async () => {
+		// given
+		const source = `${TASKS}
+tasks.names[1] = "Print Bob\\u2019s slides"
+tasks.rows[1].children[0].children[0].attributes["AXValue"] = tasks.names[1]
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [{"do": "reorder", "id": "e1", "order": ["Print Bob's slides"]}]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}print(json.dumps([result["steps"][0]["ok"], tasks.names[0]]))\n`);
+		// then
+		expect(result).toEqual([true, "Print Bob\u2019s slides"]);
 	});
 
 	it("#given a list that takes no drops #when a batch reorders it #then the drag is tried once more, slower, and the step fails saying nothing changed before the next step runs", async () => {

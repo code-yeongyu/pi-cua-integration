@@ -80,7 +80,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 					base, waited = await _ready(plan, index, host, entry), None
 					entry["detail"] = await asyncio.to_thread(_act, host, request)
 				case Reorder(request=request):
-					base, waited = await _look_before(plan, index, host, steady=False), None
+					base, waited = await _ready(plan, index, host, entry), None
 					entry["detail"] = await list_reorder.reorder(host, request)
 				case WaitFor():
 					entry["detail"] = await _wait_for(host, step, watch)
@@ -132,22 +132,22 @@ async def _front(host: Host, step: Step) -> str | None:
 	match step:
 		case Input(kind=kind, point=point):
 			return None if point is None else await host.desk.front_at(kind, point)
-		case AxAct():
+		case AxAct() | Reorder():
 			return await host.desk.front_app(host.app)
-		case Reorder() | WaitFor() | WaitScreen() | Expect():
+		case WaitFor() | WaitScreen() | Expect():
 			return None
 		case unreachable:
 			assert_never(unreachable)
 
 
 def _acts(step: Step) -> bool:
-	"""Whether a step acts on the app and may open a dialog: every input but a hover or scroll, every ax_act."""
+	"""Whether a step acts on the app and may open a dialog: every input but a hover or scroll, every ax_act and reorder."""
 	match step:
 		case Input(kind=kind):
 			return kind not in QUIET
-		case AxAct():
+		case AxAct() | Reorder():
 			return True
-		case Reorder() | WaitFor() | WaitScreen() | Expect():
+		case WaitFor() | WaitScreen() | Expect():
 			return False
 		case unreachable:
 			assert_never(unreachable)
@@ -157,7 +157,10 @@ def _planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
 	"""The elements the next step names: a dialog that shows one of them is the one the steps planned for."""
 	for step in following:
 		match step:
-			case AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector)):
+			case (
+				AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector))
+				| Reorder(request=list_reorder.ReorderRequest(target=ax_tree.Selector() as selector))
+			):
 				return selector
 			case WaitFor(selector=selector, gone=False) | Expect(selector=selector, gone=False):
 				return selector

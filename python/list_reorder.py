@@ -26,7 +26,6 @@ DROP_INSET: Final = 0.125
 READ_EVERY_S: Final = 0.04
 CHANGE_WAIT_S: Final = 1.0
 STILL_WAIT_S: Final = 0.5
-FRONT_WAIT_S: Final = 1.0
 _LIST_ATTRIBUTES: Final = ("AXRows", "AXVisibleRows", "AXChildren")
 
 Span = tuple[float, float]
@@ -117,7 +116,6 @@ async def reorder(hands: Hands, request: ReorderRequest) -> str:
 	wanted = _wanted(rows.names, request.order, shown)
 	if rows.names == wanted:
 		return f"{shown} already reads {', '.join(wanted)}."
-	note = await _to_front(hands)
 	pace, drags, misses = input_actions.BRISK, 0, 0
 	while (move := plan_move(rows.names, wanted)) is not None:
 		if drags >= 2 * len(wanted):
@@ -134,7 +132,7 @@ async def reorder(hands: Hands, request: ReorderRequest) -> str:
 			pace = input_actions.CAREFUL
 			continue
 		rows, misses = dropped, 0
-	return f"Reordered {shown} in {drags} drag{'' if drags == 1 else 's'}; it reads {', '.join(wanted)}.{note}"
+	return f"Reordered {shown} in {drags} drag{'' if drags == 1 else 's'}; it reads {', '.join(wanted)}."
 
 
 def plan_move(names: Sequence[str], wanted: Sequence[str]) -> tuple[int, int] | None:
@@ -180,11 +178,11 @@ def _wanted(names: tuple[str, ...], order: Sequence[str], shown: str) -> tuple[s
 
 def _row_named(names: Sequence[str], name: str, shown: str) -> str:
 	"""The row a requested name means: the one with that name, else with that first cell, else the one containing it."""
-	wanted = name.casefold()
+	wanted = ax_tree.fold(name)
 	for matches in (
-		[row for row in names if row.casefold() == wanted],
-		[row for row in names if row.split(" | ")[0].casefold() == wanted],
-		[row for row in names if wanted in row.casefold()],
+		[row for row in names if ax_tree.fold(row) == wanted],
+		[row for row in names if ax_tree.fold(row.split(" | ")[0]) == wanted],
+		[row for row in names if wanted in ax_tree.fold(row)],
 	):
 		if len(matches) == 1:
 			return matches[0]
@@ -260,33 +258,3 @@ async def _poll(api: Api, container: Any, span: Span | None) -> _Rows | None:
 		return await asyncio.to_thread(_read, api, container, span)
 	except AxCallError:
 		return None
-
-
-async def _to_front(hands: Hands) -> str:
-	"""Bring the list's app to the front unless it is there, so the first press drags instead of activating it.
-
-	Answers a note for the step's detail when the app could not be brought to the front; the drags still run.
-	"""
-	api, clock = hands.session.api, hands.clock
-	application, front = await asyncio.to_thread(_front_state, api, hands.app)
-	if front:
-		return ""
-	try:
-		await asyncio.to_thread(_bring_front, api, application)
-	except AxCallError as error:
-		return f" Its app could not be brought to the front first ({error})."
-	deadline = clock.now() + FRONT_WAIT_S
-	while not (await asyncio.to_thread(_front_state, api, hands.app))[1] and clock.now() < deadline:
-		await clock.sleep(READ_EVERY_S)
-	return ""
-
-
-def _front_state(api: Api, app: str | None) -> tuple[Any, bool]:
-	with api.pool():
-		application = api.application(api.scope(app).pid)
-		return application, api.read(application, ("AXFrontmost",)).get("AXFrontmost") is True
-
-
-def _bring_front(api: Api, application: Any) -> None:
-	with api.pool():
-		api.set(application, "AXFrontmost", True)

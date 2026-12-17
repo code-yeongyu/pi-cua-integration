@@ -42,7 +42,6 @@ class FakeAx:
 		self.window = window
 		self.focus = focus
 		self.pending = []
-		self.app = El("AXApplication", AXTitle="BenchLab", AXFrontmost=True)
 		self.front = 42
 		self.under = daemon.ax_api.ScreenWindow(42, "BenchLab", 0, (0.0, 0.0, 2560.0, 1662.0))
 
@@ -74,9 +73,6 @@ class FakeAx:
 	def activate(self, pid, frame):
 		events.append(["activate", pid, frame])
 		self.front = pid
-
-	def application(self, pid):
-		return self.app
 
 	def read(self, element, attributes=daemon.ax_api.ATTRIBUTES):
 		values = {**element.attributes, "AXChildren": list(element.children)}
