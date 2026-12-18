@@ -159,4 +159,21 @@ print(json.dumps({"worker_alive": alive}))
 		// then
 		expect(result).toEqual({ worker_alive: false });
 	});
+
+	it("#given a Windows host #when the daemon discovers its screenshot sources #then it gets the in-process ones, not the worker", async () => {
+		// given
+		const source = `${LOAD_WORKER}
+screen_sources = importlib.import_module("pi_cua.screen_sources")
+in_process = (["in-process source"], ["in-process reason"])
+screen_sources.discover_local_sources = lambda: in_process
+platform, sys.platform = sys.platform, "win32"
+found = worker_module.discover(worker_module.WorkerSource(worker_command(ANSWERS)))
+sys.platform = platform
+print(json.dumps({"in_process": found is in_process}))
+`;
+		// when
+		const result = await runPythonSnippet(source);
+		// then
+		expect(result).toEqual({ in_process: true });
+	});
 });

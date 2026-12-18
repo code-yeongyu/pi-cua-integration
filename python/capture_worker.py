@@ -141,9 +141,15 @@ class WorkerSource:
 
 
 def discover(worker: WorkerSource) -> tuple[list[Any], list[str]]:
-	"""The host sources in the order they are tried: the capture worker, then the screencapture tool."""
+	"""The host sources in the order they are tried: the capture worker, then the screencapture tool.
+
+	On Windows the in-process sources stay in the daemon: select() waits only on sockets there, so the daemon could
+	not bound its wait on the worker's pipe.
+	"""
 	from . import screen_sources  # noqa: PLC0415 - loaded lazily so this file also runs as the worker script
 
+	if sys.platform == "win32":
+		return screen_sources.discover_local_sources()
 	sources: list[Any] = []
 	unavailable: list[str] = []
 	if any(importlib.util.find_spec(package) for package in ("ScreenCaptureKit", "mss")):

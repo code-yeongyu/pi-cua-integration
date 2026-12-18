@@ -5,8 +5,9 @@ the caller's fit function, and reports that display's origin and span in screen
 points so the caller can map image pixels back. ScreenCaptureKit needs
 pyobjc-framework-ScreenCaptureKit (macOS 14+) and scales on the GPU; mss works
 on any OS and resizes on the CPU. Discovery skips a source whose packages are
-missing. The daemon runs these in capture_worker.py; macOS's screencapture tool
-is its fallback when that worker fails.
+missing. The daemon runs these in capture_worker.py, except on Windows, where
+they run in the daemon itself; macOS's screencapture tool is its fallback when
+that worker fails.
 """
 
 from __future__ import annotations
