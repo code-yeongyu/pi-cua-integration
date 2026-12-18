@@ -43,8 +43,8 @@ def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
 action_batch, ax_api, ax_session, batch_steps, host_input, host_pointer = _import_siblings(
 	"action_batch", "ax_api", "ax_session", "batch_steps", "host_input", "host_pointer"
 )
-input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
-	"input_actions", "screen_capture", "screen_settle", "screen_sources"
+capture_worker, input_actions, screen_capture, screen_settle = _import_siblings(
+	"capture_worker", "input_actions", "screen_capture", "screen_settle"
 )
 
 DAEMON_VERSION = "0.2.0"
@@ -188,7 +188,8 @@ class Daemon:
 		self._sandboxes: dict[str, Any] = {}
 		self._localhost: Any | None = None
 		self._sandbox_meta: dict[str, dict[str, Any]] = {}
-		self._screens = screen_capture.ScreenCapture(_log, screen_sources.discover_local_sources)
+		self._capture_worker = capture_worker.WorkerSource()
+		self._screens = screen_capture.ScreenCapture(_log, lambda: capture_worker.discover(self._capture_worker))
 		self._ax = ax_session.AxSession(ax_api.load)
 		self._clock = screen_settle.MONOTONIC
 		self._where = host_pointer.location
@@ -481,6 +482,7 @@ class Daemon:
 				await self._localhost.disconnect()
 			except Exception as error:  # noqa: BLE001
 				_log("warning", f"Failed to disconnect localhost on shutdown: {error}")
+		self._capture_worker.close()
 		if self._stop is not None:
 			self._stop.set()
 		return {"ok": True}
