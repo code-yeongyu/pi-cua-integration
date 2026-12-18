@@ -28,7 +28,6 @@ def worker_command(source):
 		"package = types.ModuleType('pi_cua')\\n"
 		f"package.__path__ = [{python_dir!r}]\\n"
 		"sys.modules['pi_cua'] = package\\n"
-		"from PIL import Image\\n"
 		f"{source}\\n"
 		"importlib.import_module('pi_cua.capture_worker').serve(Source())\\n"
 	)
@@ -39,6 +38,8 @@ def children(pid=None):
 	return [int(child) for child in found]
 
 ANSWERS = """
+from PIL import Image
+
 class Source:
 	def grab(self, fit):
 		span = (1800, 1169)
