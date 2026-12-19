@@ -35,20 +35,26 @@ const EMPTY_PAGE = [
 ];
 
 describe("accessibility tree snapshots", () => {
-	it("#given a form #when its tree is read in full and then since that revision #then both answers count every element the window lists, not only the lines that come back", async () => {
+	it("#given a window of few elements, one with an empty named group and one of many elements #when their trees are read #then only the first two answer as sparse", async () => {
 		// given
-		const source = `${FORM}
-first = run(test_daemon.handle_ui_tree(localhost))
-field.attributes["AXValue"] = "Grace"
-changed = run(test_daemon.handle_ui_tree({**localhost, "since": first["revision"]}))
+		const source = `${AX_FAKES}
+def texts(count):
+	return [El("AXStaticText", AXValue=f"Row {n}", AXPosition=(10.0, 20.0 + 20.0 * n), AXSize=(100.0, 16.0)) for n in range(count)]
+
+def window(*children):
+	return El("AXWindow", *children, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+
+def sparse(read):
+	return run(host_daemon(FakeAx(read)).handle_ui_tree({"target_kind": "localhost"}))["sparse"]
+
+icons = El("AXGroup", AXDescription="Shipping icons", AXPosition=(20.0, 300.0), AXSize=(400.0, 100.0))
 `;
 		// when
 		const result = await runPythonSnippet(`${source}
-print(json.dumps([len(elements(first)), first["elements"], len(elements(changed)), changed["elements"]]))
+print(json.dumps([sparse(window(*texts(3))), sparse(window(*texts(10), icons)), sparse(window(*texts(12)))]))
 `);
 		// then
-		const [listed, counted, changedLines, countedAgain] = result as [number, number, number, number];
-		expect([counted, changedLines, countedAgain]).toEqual([listed, 1, listed]);
+		expect(result).toEqual([true, true, false]);
 	});
 
 	it.each([

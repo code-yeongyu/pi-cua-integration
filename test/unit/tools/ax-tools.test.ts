@@ -8,7 +8,7 @@ import { fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 const TREE = {
 	text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed',
 	revision: 2,
-	elements: 7,
+	sparse: false,
 };
 
 function textOf(result: { readonly content: ReadonlyArray<{ readonly type: string; readonly text?: string }> }) {

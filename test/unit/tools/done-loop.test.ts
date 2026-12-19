@@ -9,7 +9,7 @@ import { fakeDaemon, localhostTools } from "./localhost-tools.js";
 const TREE = {
 	text: 'Window "Form" of BenchLab (pid 42), revision 2: 4 elements; 1 changed',
 	revision: 2,
-	elements: 4,
+	sparse: false,
 };
 
 function agentTool(tools: ReadonlyMap<string, ToolDefinition>, name: string): AgentTool {

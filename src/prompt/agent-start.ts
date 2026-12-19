@@ -11,8 +11,6 @@ export const START_TREE_TYPE = "cua-ui-tree";
 export const START_TREE_TIMEOUT_MS = 400;
 /** How long session start waits for the daemon to get the first tree read ready. */
 export const WARM_TIMEOUT_MS = 3_000;
-/** A start tree of fewer elements leaves out what only shows on screen, such as unnamed icons and hover toolbars. */
-export const START_SHOT_BELOW = 12;
 /** How long a run's start waits for the screenshot after a sparse tree before it goes on without one. */
 export const START_SHOT_TIMEOUT_MS = 1_000;
 // Each text in a line is clipped, so 150 elements in 12,000 characters stay near 3k tokens at most.
@@ -95,12 +93,9 @@ async function startScreen(client: CuaClient, target: Target, prompt: string): P
 	const tree = await unlessDaemonFails(client.uiTree(target, read));
 	if (tree === undefined) return undefined;
 	const text = `The screen as this task starts (cua_ui_tree; its ids and revision hold):\n${clip(treeText(tree))}`;
-	const shot =
-		tree.elements < START_SHOT_BELOW
-			? await unlessDaemonFails(client.screenshot(target, START_SHOT_TIMEOUT_MS))
-			: undefined;
+	const shot = tree.sparse ? await unlessDaemonFails(client.screenshot(target, START_SHOT_TIMEOUT_MS)) : undefined;
 	if (shot === undefined) return text;
-	const follows = `The tree lists few elements, so a ${shot.width}x${shot.height} screenshot of the screen follows; pixel steps use its coordinates.`;
+	const follows = `The tree leaves out what the window shows, so a ${shot.width}x${shot.height} screenshot of the screen follows; pixel steps use its coordinates.`;
 	return [
 		{ type: "text", text: `${text}\n${follows}` },
 		{ type: "image", data: shot.data, mimeType: shot.mimeType },

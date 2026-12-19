@@ -39,13 +39,14 @@ export interface ShellResult {
 }
 
 /**
- * A window's accessibility tree as text, its revision for a later `since`, how many elements the window lists, and
- * whether its app came to the front.
+ * A window's accessibility tree as text, its revision for a later `since`, whether the read looks sparse (few
+ * elements, or a group with nothing listed in it, so the screen shows more than it), and whether its app came to the
+ * front.
  */
 export interface UiTree {
 	readonly text: string;
 	readonly revision: number;
-	readonly elements: number;
+	readonly sparse: boolean;
 	readonly front: string | undefined;
 }
 
@@ -123,6 +124,13 @@ function isSettleOutcome(value: unknown): value is SettleOutcome {
 
 function optionalString(value: unknown, method: string, field: string): string | undefined {
 	return value === undefined ? undefined : expectString(value, method, field);
+}
+
+function expectBoolean(value: unknown, method: string, field: string): boolean {
+	if (typeof value !== "boolean") {
+		throw new Error(`Invalid cua daemon response for ${method}: expected boolean field '${field}'`);
+	}
+	return value;
 }
 
 function optionalNumber(value: unknown, method: string, field: string): number | undefined {
@@ -224,7 +232,7 @@ export function decodeUiTree(value: unknown): UiTree {
 	return {
 		text: expectString(record["text"], "ui_tree", "text"),
 		revision: expectNumber(record["revision"], "ui_tree", "revision"),
-		elements: expectNumber(record["elements"], "ui_tree", "elements"),
+		sparse: expectBoolean(record["sparse"], "ui_tree", "sparse"),
 		front: optionalString(record["front"], "ui_tree", "front"),
 	};
 }

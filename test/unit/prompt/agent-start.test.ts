@@ -28,13 +28,13 @@ const LINES = [
 const TREE = {
 	text: [`Window "BenchLab" of BenchLab (pid 42), revision 1: ${LINES.length} elements.`, ...LINES].join("\n"),
 	revision: 1,
-	elements: LINES.length,
+	sparse: false,
 	front: "Brought BenchLab to the front first.",
 };
 const SPARSE = {
 	text: 'Window "BenchLab" of BenchLab (pid 42), revision 1: 2 elements.\n[e1] AXGroup "Actions" @108,105 100x27\n[e2] AXStaticText "Status" @192,174 265x15',
 	revision: 1,
-	elements: 2,
+	sparse: true,
 };
 const SHOT = { data_b64: "/9j/START", mime: "image/jpeg", width: 1280, height: 720 };
 
@@ -192,7 +192,7 @@ describe("before_agent_start", () => {
 		const text = ['Window "List" of BenchLab (pid 42), revision 1: 400 elements.', ...rows].join("\n");
 		const { start } = setup({
 			config: { mode: "localhost", localhost: { observeOnStart: true } },
-			answer: () => ({ text, revision: 1, elements: 400 }),
+			answer: () => ({ text, revision: 1, sparse: false }),
 		});
 		// when
 		const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
@@ -205,7 +205,7 @@ describe("before_agent_start", () => {
 });
 
 describe("a sparse start tree", () => {
-	it("#given a start tree of fewer than 12 elements #when a run starts #then a screenshot taken within 1 s follows the tree in the start message", async () => {
+	it("#given a start tree the daemon reads as sparse #when a run starts #then a screenshot taken within 1 s follows the tree in the start message", async () => {
 		// given
 		const { start, calls } = setup({
 			config: { mode: "localhost", localhost: { observeOnStart: true } },
