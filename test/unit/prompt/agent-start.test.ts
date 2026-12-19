@@ -52,7 +52,7 @@ describe("before_agent_start", () => {
 		async ({ background, target }) => {
 			// given
 			const { start, calls } = setup({
-				config: { mode: "localhost", localhost: { background } },
+				config: { mode: "localhost", localhost: { background, observeOnStart: true } },
 				answer: () => TREE,
 			});
 			// when
@@ -73,7 +73,7 @@ describe("before_agent_start", () => {
 	it.each([
 		{ case: "local mode", config: { mode: "local" }, platform: "darwin" },
 		{ case: "cloud mode", config: { mode: "cloud" }, platform: "darwin" },
-		{ case: "a Linux host", config: { mode: "localhost" }, platform: "linux" },
+		{ case: "a Linux host", config: { mode: "localhost", localhost: { observeOnStart: true } }, platform: "linux" },
 	] satisfies ReadonlyArray<{ case: string; config: CuaConfig; platform: NodeJS.Platform }>)(
 		"#given $case #when a run starts #then no tree is read or attached, and the cua section follows the system prompt",
 		async ({ config, platform }) => {
@@ -90,7 +90,10 @@ describe("before_agent_start", () => {
 
 	it("#given localhost mode on macOS with observeOnStart off #when a run starts #then no tree is warmed, read or attached, and the system prompt is the observing run's without its start-tree line", async () => {
 		// given
-		const observing = setup({ config: { mode: "localhost" }, answer: () => TREE });
+		const observing = setup({
+			config: { mode: "localhost", localhost: { observeOnStart: true } },
+			answer: () => TREE,
+		});
 		const off = setup({ config: { mode: "localhost", localhost: { observeOnStart: false } }, answer: () => TREE });
 		// when
 		const on = await observing.start({ prompt: PROMPT, systemPrompt: SYSTEM });
@@ -118,7 +121,7 @@ describe("before_agent_start", () => {
 		async ({ error }) => {
 			// given
 			const { start } = setup({
-				config: { mode: "localhost" },
+				config: { mode: "localhost", localhost: { observeOnStart: true } },
 				answer: () => {
 					throw error;
 				},
@@ -133,7 +136,10 @@ describe("before_agent_start", () => {
 
 	it("#given a daemon answer that does not decode #when a run starts #then the handler fails instead of hiding it", async () => {
 		// given
-		const { start } = setup({ config: { mode: "localhost" }, answer: () => ({}) });
+		const { start } = setup({
+			config: { mode: "localhost", localhost: { observeOnStart: true } },
+			answer: () => ({}),
+		});
 		// when
 		const starting = start({ prompt: PROMPT, systemPrompt: SYSTEM });
 		// then
@@ -153,7 +159,11 @@ describe("before_agent_start", () => {
 
 	it("#given a run whose tools do not include cua_batch #when it starts #then it gets neither the section nor a tree, and nothing is read", async () => {
 		// given
-		const { start, calls } = setup({ config: { mode: "localhost" }, answer: () => TREE, active: ["read", "bash"] });
+		const { start, calls } = setup({
+			config: { mode: "localhost", localhost: { observeOnStart: true } },
+			answer: () => TREE,
+			active: ["read", "bash"],
+		});
 		// when
 		const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
 		// then
@@ -165,7 +175,10 @@ describe("before_agent_start", () => {
 		// given
 		const rows = Array.from({ length: 400 }, (_, row) => `[e${row + 1}] AXStaticText "Row ${row}" @20,${row} 40x10`);
 		const text = ['Window "List" of BenchLab (pid 42), revision 1: 400 elements.', ...rows].join("\n");
-		const { start } = setup({ config: { mode: "localhost" }, answer: () => ({ text, revision: 1 }) });
+		const { start } = setup({
+			config: { mode: "localhost", localhost: { observeOnStart: true } },
+			answer: () => ({ text, revision: 1 }),
+		});
 		// when
 		const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
 		// then
