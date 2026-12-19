@@ -23,6 +23,26 @@ allow.on_press = answered
 run(test_daemon.handle_ui_tree(localhost))
 `;
 const ASKS = "\u201cBenchLab\u201d would like to access your Photos.";
+/**
+ * A BenchLab sign-up page in an 800x600-point window, 400x300 pixels of the 1280x831 screenshot: 50x38 of its 160x104
+ * grey cells. `window_screen(left, top, right, bottom)` is a look whose cells in that box changed.
+ */
+const SIGN_UP = `${AX_FAKES}
+email = El("AXTextField", AXDescription="Email address", AXValue="", AXPosition=(100.0, 150.0), AXSize=(300.0, 24.0))
+sign_up = El("AXButton", AXTitle="Sign up", AXPosition=(100.0, 250.0), AXSize=(120.0, 30.0))
+status = El("AXStaticText", AXDescription="Status", AXValue="", AXPosition=(100.0, 500.0), AXSize=(400.0, 20.0))
+page = El("AXGroup", email, sign_up, status, AXDescription="Northwind Weekly page", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+window = El("AXWindow", page, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+ax = FakeAx(window)
+localhost = {"target_kind": "localhost"}
+
+def window_screen(left=0, top=0, right=0, bottom=0):
+	cells = bytearray([100]) * (160 * 104)
+	for row in range(top, bottom):
+		for column in range(left, right):
+			cells[row * 160 + column] = 200
+	return bytes(cells)
+`;
 /** The form with a Close button that asks whether to save the changes first. */
 const SAVE_SHEET = `${FORM}
 close = El("AXButton", AXTitle="Close", AXPosition=(400.0, 320.0), AXSize=(80.0, 24.0))
@@ -572,6 +592,68 @@ print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"
 			ok: [true, true, true],
 			dialog: null,
 		});
+	});
+
+	it.each([
+		{
+			case: "puts a cookie banner over the form",
+			press: `page.children.append(El("AXGroup", *[El("AXButton", AXTitle=title, AXPosition=(60.0 + 240.0 * n, 400.0), AXSize=(200.0, 30.0)) for n, title in enumerate(["Accept all", "Reject non-essential", "Manage choices"])], AXDescription="We value your privacy", AXPosition=(20.0, 20.0), AXSize=(760.0, 560.0)))`,
+			after: "window_screen(2, 2, 48, 36)",
+			end: { window_change: 0.823, new_buttons: ["Accept all", "Reject non-essential", "Manage choices"] },
+		},
+		{
+			case: "signs up",
+			press: `page.children.append(El("AXStaticText", AXValue="Thanks, you are signed up.", AXPosition=(100.0, 460.0), AXSize=(240.0, 16.0))); status.attributes["AXValue"] = "Signed up"`,
+			after: "window_screen(5, 30, 20, 32)",
+			end: { window_change: 0.016, new_buttons: null },
+		},
+	])(
+		"#given a Sign up button that $case #when a batch presses it and waits for the screen, with a screenshot #then the result says how much of the window changed and which buttons came up that no step names",
+		async ({ press, after, end }) => {
+			// given
+			const source = `${SIGN_UP}
+def pressed():
+	${press}
+
+sign_up.on_press = pressed
+test_daemon = host_daemon(ax, screens=[window_screen(), ${after}])
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "screenshot": True, "steps": [
+	{"do": "ax_act", "name": "Sign up", "action": "press"},
+	{"do": "wait_for", "screen_change": True, "timeout_ms": 2000},
+]}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+print(json.dumps({
+	"ok": [step["ok"] for step in result["steps"]],
+	"window_change": result.get("window_change"),
+	"new_buttons": result.get("new_buttons"),
+}))
+`);
+			// then
+			expect(result).toEqual({ ok: [true, true], ...end });
+		},
+	);
+
+	it("#given a Sign up button that brings up a Confirm sign-up button #when the batch's next step waits for that button by name #then it does not count as a button that came up unplanned", async () => {
+		// given
+		const source = `${SIGN_UP}
+confirm = El("AXButton", AXTitle="Confirm sign-up", AXPosition=(100.0, 300.0), AXSize=(160.0, 30.0))
+sign_up.on_press = lambda: page.children.append(confirm)
+test_daemon = host_daemon(ax, screens=[window_screen(), window_screen(5, 30, 20, 32)])
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "screenshot": True, "steps": [
+	{"do": "ax_act", "name": "Sign up", "action": "press"},
+	{"do": "wait_for", "name": "Confirm sign-up", "timeout_ms": 500},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([[step["ok"] for step in result["steps"]], result.get("new_buttons")]))
+`);
+		// then
+		expect(result).toEqual([[true, true], null]);
 	});
 
 	it("#given a form read into the tree #when a batch checks its field by id, sets it, waits for the new value and checks the old one #then checks by id read the field as it is now and a miss says what it shows", async () => {

@@ -184,3 +184,36 @@ describe("cua action ordering", () => {
 		expect(calls.map((call) => call.method)).toEqual(["key", "type"]);
 	});
 });
+
+describe("cua_click with done", () => {
+	it.each([
+		{ case: "an end that changed 2% of the window", end: { window_change: 0.02 }, ends: true },
+		{
+			case: "an end with a button no step names",
+			end: { window_change: 0.66, new_buttons: ["Accept all"] },
+			ends: false,
+		},
+	])(
+		"#given done and $case #when the click runs #then it goes as a one-step batch with a settled screenshot and ends the run only when its end looks finished",
+		async ({ end, ends }) => {
+			// given
+			const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4 }], ...end }));
+			const tools = localhostTools(daemon, new ActionGuard());
+			// when
+			const result = await run(tools, "cua_click", { x: 120, y: 340, done: "DONE" });
+			// then
+			expect(calls).toEqual([
+				{
+					method: "batch",
+					params: {
+						target_kind: "localhost",
+						steps: [{ do: "click", x: 120, y: 340, button: "left", clicks: 1, modifiers: [] }],
+						screenshot: true,
+					},
+					timeoutMs: 60_000,
+				},
+			]);
+			expect(result.terminate === true).toBe(ends);
+		},
+	);
+});

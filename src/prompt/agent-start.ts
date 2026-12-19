@@ -22,7 +22,7 @@ export const START_TREE_LINE =
 	"When the screen's accessibility tree could be read as the task starts, it follows the task: act on its ids, and call cua_ui_tree only when it is missing or stale.";
 const BATCH_LINE = "Do each screen's work in one cua_batch script, and write no text between tool calls.";
 const DONE_LINE =
-	"Finish in the last cua_batch: check the outcome with expect steps, then end the script with `done <final reply>`. When these instructions ask you to finish by replying DONE (or another word or status), do that inside the last cua_batch as `done DONE`: the done line IS your final reply, so never send a separate final message after a batch that passed. When a step fails or a dialog stays open, the task goes on.";
+	"Finish in the cua_batch that makes the final submit: end it with `wait screen; done <final reply>` when you cannot know what will confirm it, else with expect checks and done. When these instructions ask you to finish by replying DONE (or another word or status), that word is the final reply: `wait screen; done DONE`. The done line IS your final reply, so never send a separate final message after a batch that passed. If a step fails, a dialog stays open, or the end looks like another step of the task (buttons no step names came up, or much of the window changed), the run goes on and the result says why.";
 
 export type AgentStartHandler = (
 	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,

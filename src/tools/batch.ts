@@ -9,7 +9,7 @@ import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
 import { parseScript } from "./batch-script.js";
 import { BatchStepParam, batchStep, describeStep } from "./batch-steps.js";
-import { type Done, DoneParam, finish } from "./done.js";
+import { type Done, DoneParam, doneScreenshot, finish } from "./done.js";
 
 export const BatchParams = Type.Object(
 	{
@@ -71,8 +71,8 @@ reorder e2 Print slides, Test projector   (drags the list's rows into this order
 click 120,340; click 120,340 right x2 cmd; move 50,50 1.5s; drag 10,10 200,200; scroll 400,300 -5   (pixels of the latest screenshot; a move's time rests the pointer there, as a tooltip needs)
 type hello world; key cmd+s; key Tab Return
 app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read; a screenshot at the end; buttons that answer each sheet or alert)
-done Saved the form   (ends the batch that finishes the task, after expect checks: when every step passes, the run ends with this answer)
-Finish in the batch that completes the task: end it with expect checks and done; its text is your final reply, so a required final word goes there (done DONE), and no reply follows. ${DIALOG_ADVICE}
+done DONE   (ends the run with this final reply when every step passes)
+Finish in the batch that makes the final submit: end it with \`wait screen; done DONE\` (or done <final reply>) when you cannot know what confirms it, else with expect checks and done. The done text is your final reply, so no reply follows. If a step fails, a dialog stays open, buttons no step names come up or much of the window changes, the run goes on and the result says why. ${DIALOG_ADVICE}
 A value runs to the end of its step; quote it to keep a ';'. On the macOS host a click, hover, drag or element step first brings its app to the front unless localhost.background is set, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
 
 export function createBatchTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
@@ -122,11 +122,12 @@ function batchRequest(params: BatchInput): BatchRequest {
 }
 
 function options(params: BatchInput, script: Omit<BatchRequest, "steps"> | undefined): Omit<BatchRequest, "steps"> {
+	const done = once("done", params.done, script?.done);
 	return {
 		app: once("app", params.app, script?.app),
-		screenshot: once("screenshot", params.screenshot, script?.screenshot),
+		screenshot: doneScreenshot(done, once("screenshot", params.screenshot, script?.screenshot)),
 		onDialog: once("onDialog", params.onDialog, script?.onDialog),
-		done: once("done", params.done, script?.done),
+		done,
 	};
 }
 

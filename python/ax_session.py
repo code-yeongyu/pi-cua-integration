@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from . import ax_ids, ax_tree, ax_walk
-from .ax_api import Api, AxCallError, Scope
+from .ax_api import Api, AxCallError, Frame, Scope
 from .ax_tree import ElementError
 from .screen_geometry import Geometry
 
@@ -95,6 +95,11 @@ class AxSession:
 	def latest(self) -> dict[str, str] | None:
 		return self._history.get(self._revision)
 
+	@property
+	def listed(self) -> frozenset[str]:
+		"""Every id a kept revision lists: the elements a model was shown lately, also those a sheet hid since."""
+		return frozenset(element_id for lines in self._history.values() for element_id in lines)
+
 	def tree(self, request: TreeRequest, snapshot: Snapshot) -> dict[str, Any]:
 		"""Answer cua_ui_tree with a read of its window; later actions and batch steps read the same app's window."""
 		self.app = request.app
@@ -168,6 +173,14 @@ class AxSession:
 		api = self.api
 		with api.pool():
 			return api.scope(app)
+
+	def window_frame(self, app: str | None) -> Frame | None:
+		"""Where the focused window of the app (the frontmost app's when None) is, in target points."""
+		api = self.api
+		with api.pool():
+			values = api.read(api.scope(app).roots[-1], ("AXPosition", "AXSize"))
+		position, size = values.get("AXPosition"), values.get("AXSize")
+		return None if position is None or size is None else (*position, *size)
 
 	def named_app(self, text: str) -> str | None:
 		"""The one app with a window whose name the text has as a word of its own, case and all, as BenchLab in

@@ -393,6 +393,10 @@ class Daemon:
 			result["screenshot"] = self._shown(key, outcome.screen)
 		if outcome.dialog is not None:
 			result.update(dialog=outcome.dialog.describe(), dialog_answers=list(outcome.dialog.answers()))
+		if outcome.window_change is not None:
+			result["window_change"] = round(outcome.window_change, 3)
+		if outcome.new_buttons:
+			result["new_buttons"] = list(outcome.new_buttons)
 		return result
 
 	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:

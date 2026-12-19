@@ -62,11 +62,12 @@ cua_click({
   clicks?: number,
   modifiers?: ("shift" | "ctrl" | "alt" | "cmd")[],  // held for the whole click
   screenshot?: boolean,
+  done?: boolean | string,                           // this click finishes the task (see cua_batch)
   sandbox?: string
 })
 ```
 
-`cmd` is Command on macOS and the Super/Windows key elsewhere.
+`cmd` is Command on macOS and the Super/Windows key elsewhere. With `done`, the click goes as a one-step `cua_batch` with a settled screenshot, so it ends the run under the same rules.
 
 ### `cua_move`
 
@@ -128,7 +129,7 @@ cua_scroll({
 
 ### `cua_ui_tree`
 
-With `localhost.observeOnStart` on, a run on macOS starts with this tree already attached after the prompt, read for the app the prompt names (`localhost.observeOnStart`, see [CONFIG.md](CONFIG.md#localhost)); the model calls `cua_ui_tree` when that tree is missing or stale. While `cua_batch` is active, a `<cua_tools>` section also goes after the system prompt, a custom `--system-prompt` included: one `cua_batch` script per screen, no text between calls, finish in the last batch with `expect` checks and `done <final reply>` (a final word the instructions ask for, such as `DONE`, goes there), and on the macOS host an `ondialog <answer>` line in the batch before a prompt, permission request or unsaved-changes question the task mentions.
+With `localhost.observeOnStart` on, a run on macOS starts with this tree already attached after the prompt, read for the app the prompt names (`localhost.observeOnStart`, see [CONFIG.md](CONFIG.md#localhost)); the model calls `cua_ui_tree` when that tree is missing or stale. While `cua_batch` is active, a `<cua_tools>` section also goes after the system prompt, a custom `--system-prompt` included: one `cua_batch` script per screen, no text between calls, finish in the batch that makes the final submit with `wait screen; done <final reply>` when what confirms it is unknown, else with `expect` checks and `done` (a final word the instructions ask for, such as `DONE`, goes there), and on the macOS host an `ondialog <answer>` line in the batch before a prompt, permission request or unsaved-changes question the task mentions.
 
 ```jsonc
 cua_ui_tree({
@@ -200,7 +201,7 @@ cua_batch({
   app?: string,         // the app accessibility steps read; default: the latest cua_ui_tree's
   screenshot?: boolean,
   onDialog?: { press: string | string[] },  // macOS host: the button that answers a sheet or alert
-  done?: boolean | string,                  // this batch finishes the task: true or the one-line answer
+  done?: boolean | string,                  // this batch finishes the task: true or the final reply
   sandbox?: string
 })
 ```
@@ -229,7 +230,7 @@ On the macOS host, after each step that acts on the app (every input but `move` 
 
 The end is observed once: with `screenshot` (default true when no step uses the accessibility tree) a screenshot settled after the last action; on the macOS host, when a step uses the tree, a tree was read before, or a dialog stopped the batch, the tree's changes since the latest tree, or all of the sheet or dialog in focus at the end, with ids. A failed step does not throw: the result reports it, and the rest of the message's actions are skipped as after any failed action. Each step that ran gets one line: what a passed step did (or the step itself when it says nothing), and the failed step with its reason.
 
-With `done`, a batch (or a `cua_ax_act`) that finishes the task ends the run: when every step passed and no dialog is left open after the last one, the result reads as the final reply, its text first and led by the answer itself (`DONE` for `done DONE`, `Done.` for `done: true`), and carries pi's `terminate`, so the agent stops after this tool call without asking the model again; the result stands as the final reply. When a step fails or a dialog is left open, the result says `Not done` and why, and the run goes on.
+With `done`, a batch (or a `cua_ax_act` or `cua_click`) that finishes the task ends the run: when every step passed and the end does not look like another step of the task, the result reads as the final reply, its text first and led by the answer itself (`DONE` for `done DONE`, `Done.` for `done: true`), and carries pi's `terminate`, so the agent stops after this tool call without asking the model again; the result stands as the final reply. The end looks like another step when a dialog is left open; when buttons came up that no tree listed before the batch and no step names, by id or by a name the button's name contains (the daemon's `new_buttons`, read only when a tree was read before); or when 35% or more of the target window changed after the last action (`window_change`: the share of the 8x8-pixel cells over the app's focused window whose brightness moved from the look before that action to the settled screenshot; of the whole screen on a sandbox). A call with `done` always settles that screenshot. When a step fails or the end looks like another step, the result says `Not done` and why, and the run goes on. When the confirmation of the final submit is unknown, end the batch with `wait screen; done DONE`.
 
 ## Delegation
 

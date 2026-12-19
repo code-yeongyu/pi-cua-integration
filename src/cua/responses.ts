@@ -65,7 +65,9 @@ export type BatchScreen =
 
 /**
  * A batch's steps that ran, in order, what the tree and the screen showed at its end, and a dialog left open with the
- * button names on_dialog could answer it with (of a permission request, only the one that denies it).
+ * button names on_dialog could answer it with (of a permission request, only the one that denies it). Once every step
+ * ran: the share of the target window that changed after the last action, when the batch looked before it, and the
+ * buttons the end shows that no earlier tree listed and no step names.
  */
 export interface BatchResult {
 	readonly steps: ReadonlyArray<StepOutcome>;
@@ -74,6 +76,8 @@ export interface BatchResult {
 	readonly screen: BatchScreen;
 	readonly dialog: string | undefined;
 	readonly dialogAnswers: ReadonlyArray<string>;
+	readonly windowChange: number | undefined;
+	readonly newButtons: ReadonlyArray<string>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -115,6 +119,10 @@ function isSettleOutcome(value: unknown): value is SettleOutcome {
 
 function optionalString(value: unknown, method: string, field: string): string | undefined {
 	return value === undefined ? undefined : expectString(value, method, field);
+}
+
+function optionalNumber(value: unknown, method: string, field: string): number | undefined {
+	return value === undefined ? undefined : expectNumber(value, method, field);
 }
 
 function optionalStrings(value: unknown, method: string, field: string): ReadonlyArray<string> {
@@ -229,6 +237,8 @@ export function decodeBatchResult(value: unknown): BatchResult {
 		screen: decodeBatchScreen(record),
 		dialog: optionalString(record["dialog"], "batch", "dialog"),
 		dialogAnswers: optionalStrings(record["dialog_answers"], "batch", "dialog_answers"),
+		windowChange: optionalNumber(record["window_change"], "batch", "window_change"),
+		newButtons: optionalStrings(record["new_buttons"], "batch", "new_buttons"),
 	};
 }
 

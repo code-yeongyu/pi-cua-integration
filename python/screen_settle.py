@@ -61,6 +61,27 @@ class Look(Generic[FrameT]):
 
 
 @dataclass(frozen=True, slots=True)
+class Area:
+	"""Pixels of a screenshot: a box (left, top, right, bottom) in a screenshot of size (width, height)."""
+
+	box: tuple[int, int, int, int]
+	size: tuple[int, int]
+
+	def cells(self, count: int) -> frozenset[int] | None:
+		"""The cells of the grey thumbnail the box covers, or None when a thumbnail of count cells is not of a screenshot
+		this size."""
+		columns, rows = -(-self.size[0] // CELL), -(-self.size[1] // CELL)
+		if columns * rows != count:
+			return None
+		left, top, right, bottom = self.box
+		return frozenset(
+			row * columns + column
+			for row in range(top // CELL, -(-bottom // CELL))
+			for column in range(left // CELL, -(-right // CELL))
+		)
+
+
+@dataclass(frozen=True, slots=True)
 class Settled(Generic[FrameT]):
 	"""The last look, how the screen ended up, and how long after the action that was."""
 
@@ -115,6 +136,16 @@ async def steady(
 		if len(_changed(previous.cells, latest.cells)) <= STILL_CELLS:
 			break
 	return latest
+
+
+def changed_share(before: bytes, after: bytes, area: Area | None = None) -> float:
+	"""The share of cells whose brightness moved by more than CELL_NOISE from one look to another: of an area's cells,
+	else of the whole screen's (also when the looks are not of a screenshot the area's size)."""
+	moved = _changed(before, after)
+	inside = None if area is None else area.cells(len(after))
+	if not inside:
+		return min(1.0, len(moved) / max(1, len(after)))
+	return len(moved & inside) / len(inside)
 
 
 def _changed(a: bytes, b: bytes) -> set[int]:

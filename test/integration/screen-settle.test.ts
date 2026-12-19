@@ -169,6 +169,27 @@ looks = [dim, bright] * 5
 	});
 });
 
+describe("how much of the screen changed", () => {
+	it("#given an area of a screenshot #when the change between two looks is measured #then it is the share of the area's cells that moved, else of the screen's, also when the looks are of another size", async () => {
+		// given
+		const source = `${LOAD_DAEMON}
+area = settle.Area((0, 0, 16, 16), (32, 32))
+before = bytes([100]) * 16
+after = bytes([100, 200, 100, 100, 100, 100, 100, 100] + [200] * 8)
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([
+	settle.changed_share(before, after, area),
+	settle.changed_share(before, after),
+	settle.changed_share(before[:8], after[:8], area),
+]))
+`);
+		// then
+		expect(result).toEqual([0.25, 0.5625, 0.125]);
+	});
+});
+
 describe("python daemon screenshots after actions", () => {
 	it("#given screenshot false #when a localhost click runs #then the daemon clicks without looking at the screen", async () => {
 		// given

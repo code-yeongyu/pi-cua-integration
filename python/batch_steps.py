@@ -112,6 +112,29 @@ class Plan:
 	tree: bool
 	rule: Rule | None = None
 
+	def names(self, element_id: str, node: ax_tree.Node) -> bool:
+		"""Whether a step names this element: by its id, or by a name that the element's name contains."""
+		return any(_names(step, element_id, node) for step in self.steps)
+
+
+def _names(step: Step, element_id: str, node: ax_tree.Node) -> bool:
+	match step:
+		case (
+			AxAct(request=ax_actions.ActRequest(target=target))
+			| Reorder(request=list_reorder.ReorderRequest(target=target))
+		):
+			return target == element_id if isinstance(target, str) else _named(target, node)
+		case WaitFor(selector=selector, element_id=checked) | Expect(selector=selector, element_id=checked):
+			return checked == element_id or _named(selector, node)
+		case Input() | WaitScreen() | Pause():
+			return False
+		case unreachable:
+			assert_never(unreachable)
+
+
+def _named(selector: ax_tree.Selector, node: ax_tree.Node) -> bool:
+	return selector.name is not None and ax_tree.fold(selector.name) in ax_tree.fold(node.name)
+
 
 def parse(params: Mapping[str, Any], parse_input: ParseInput, *, on_host: bool, tree_seen: bool) -> Plan:
 	"""Parse every step; screenshots default on for pixel-only batches, the tree whenever steps use it or did."""

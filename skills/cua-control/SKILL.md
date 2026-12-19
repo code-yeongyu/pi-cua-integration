@@ -22,9 +22,11 @@ Every turn costs about two seconds, and every word you write adds to it.
 - Send everything you can already name on one screen as one `cua_batch`
   script.
 - Write no text between tool calls.
-- Finish the task inside its last batch: check the result with `expect`
-  steps and end the script with `done <one-line answer>`. When every step
-  passes, the run ends there with that answer as the reply. If you reply
+- Finish the task inside the batch that makes the final submit: end it with
+  `wait screen; done DONE` (or `done <final reply>`) when you cannot know
+  what confirms it, else with `expect` checks and `done`. When every step
+  passes and the end looks finished, the run ends there with that answer as
+  the reply. If you reply
   yourself instead, use one short line.
 
 ## On a macOS host, read the accessibility tree first
@@ -115,20 +117,26 @@ picks another action); a one-step script is just as short.
 
 ## Finish the task with done
 
-End the batch that completes the task with checks and `done`:
+End the batch that makes the final submit with `done`. When you cannot
+know what will confirm it, wait for the screen to change and end there:
 
 ```text
 set e3 Lucas Moreau; set e5 lucas@example.com; pick e20 Operations; press e24
-expect "Status" = Submitted
-done Submitted the form for Lucas Moreau
+wait screen
+done DONE
 ```
 
-When every step passes and no dialog is left open, the run ends with the
+When you know what the screen should show, check it instead:
+`press e24; expect "Status" = Submitted; done Submitted the form for Lucas Moreau`.
+
+When every step passes and the end looks finished, the run ends with the
 answer as the reply, without another turn: when the instructions ask for a
-final word such as DONE, write `done DONE` and send nothing after it. When a step fails or a
-dialog comes up, the result says so and the task goes on. Use `done` only
-when the checks before it prove the task is complete; give the value the
-task asked for in the answer.
+final word such as DONE, write `done DONE` and send nothing after it. The
+end does not look finished, and the task goes on with the result saying why,
+when a step fails, a dialog is left open, buttons came up that no step names
+(a cookie banner over the form, a confirmation to press), or 35% or more of
+the window changed after the last action (a new page). Give the value the
+task asked for in the answer. `cua_click` and `cua_ax_act` take `done` too.
 
 ## Dialogs that come up during a batch
 

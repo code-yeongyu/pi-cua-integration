@@ -35,6 +35,7 @@ describe("done in pi's agent loop", () => {
 				{ ok: true, ms: 9 },
 				{ ok: true, ms: 2 },
 			],
+			end: {},
 			calls: 1,
 			last: "toolResult",
 		},
@@ -44,14 +45,35 @@ describe("done in pi's agent loop", () => {
 				{ ok: true, ms: 9 },
 				{ ok: false, ms: 2, error: 'Expected "Status" ="Done", but no element matches.' },
 			],
+			end: {},
 			calls: 2,
 			last: "assistant",
 		},
+		{
+			case: "its Sign up put a cookie banner over the form",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 2 },
+			],
+			end: { window_change: 0.658, new_buttons: ["Accept all", "Reject non-essential", "Manage choices"] },
+			calls: 2,
+			last: "assistant",
+		},
+		{
+			case: "its Sign up showed the confirmation over 2% of the window",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 2 },
+			],
+			end: { window_change: 0.021 },
+			calls: 1,
+			last: "toolResult",
+		},
 	])(
-		"#given a model whose batch ends in done and $case #when pi's loop runs it #then the run ends after the tool result only when everything passed",
-		async ({ steps, calls, last }) => {
+		"#given a model whose batch ends in done and $case #when pi's loop runs it #then the run ends after the tool result only when everything passed and the end looks finished",
+		async ({ steps, end, calls, last }) => {
 			// given
-			const { daemon } = fakeDaemon(() => ({ steps, tree: TREE }));
+			const { daemon } = fakeDaemon(() => ({ steps, tree: TREE, ...end }));
 			const tools = localhostTools(daemon, new ActionGuard());
 			const faux = createFauxCore({});
 			faux.setResponses([

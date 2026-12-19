@@ -89,3 +89,13 @@ class Geometry:
 		if 0 <= pixel_x < self.image_width and 0 <= pixel_y < self.image_height:
 			return pixel_x, pixel_y
 		return None
+
+	def box(self, frame: tuple[float, float, float, float]) -> tuple[int, int, int, int] | None:
+		"""The pixels a rectangle of target points (x, y, width, height) covers in the screenshot, clipped to it: left,
+		top, right and bottom; None when the screenshot shows none of it."""
+		x, y, width, height = frame
+		left = max(0, math.floor((x - self.origin_x) * self.image_width / self.span_width))
+		top = max(0, math.floor((y - self.origin_y) * self.image_height / self.span_height))
+		right = min(self.image_width, math.ceil((x + width - self.origin_x) * self.image_width / self.span_width))
+		bottom = min(self.image_height, math.ceil((y + height - self.origin_y) * self.image_height / self.span_height))
+		return (left, top, right, bottom) if left < right and top < bottom else None
