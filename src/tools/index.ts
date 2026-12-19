@@ -1,7 +1,6 @@
 import type { CuaClient } from "../cua/client.js";
 import type { ExtensionAPI, ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
-
 import type { ActionGuard } from "./action-guard.js";
 import { createAxActTool } from "./ax-act.js";
 import { createBatchTool } from "./batch.js";

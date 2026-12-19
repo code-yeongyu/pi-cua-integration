@@ -12,7 +12,11 @@ bun run test:integration
 npm pack --dry-run
 ```
 
-Development and CI use Bun 1.4.4. When you change dependencies, refresh both lockfiles: `bun install` (updates `bun.lock`) and `npm install --package-lock-only --ignore-scripts` (updates `package-lock.json`, which npm consumers rely on).
+Development and CI use Bun 1.5.0. When you change dependencies, refresh both lockfiles: `bun install` (updates `bun.lock`) and `npm install --package-lock-only --ignore-scripts` (updates `package-lock.json`, which npm consumers rely on).
+
+`bun run check` runs Bun's built-in lint and format checks, the lint regression fixtures and `tsc --noEmit`. Use `bun run lint:fix` for automatic fixes. Add cases to `scripts/lint-fixtures.mjs` when changing `bunfig.toml` or the local lint plugin.
+
+Keep `typebox` aligned with the exact version declared by `@earendil-works/pi-coding-agent`: Pi resolves extension imports to its own copy. The agent-loop tests also import `pi-agent-core` and `pi-ai` directly.
 
 If behavior changes, update `README.md`, `CHANGELOG.md`, and tests.
 
