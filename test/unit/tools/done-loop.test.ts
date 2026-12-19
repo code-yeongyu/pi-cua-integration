@@ -3,7 +3,7 @@ import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall, type Mess
 import { describe, expect, it } from "vitest";
 
 import type { ToolDefinition } from "../../../src/pi/index.js";
-import { ActionGuard } from "../../../src/tools/action-guard.js";
+import { ActionGuard, REPEAT_SKIPPED } from "../../../src/tools/action-guard.js";
 import { fakeDaemon, localhostTools } from "./localhost-tools.js";
 
 const TREE = {
@@ -30,6 +30,73 @@ function agentTool(tools: ReadonlyMap<string, ToolDefinition>, name: string): Ag
 function isMessage(message: AgentMessage): message is Message {
 	return message.role === "user" || message.role === "assistant" || message.role === "toolResult";
 }
+
+describe("a call repeated in one message, in pi's agent loop", () => {
+	it("#given a model that sends the same cua_batch twice in one message and once more in the next #when pi's loop runs them #then the daemon runs it once per message and the repeat is answered as skipped, not as an error", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 9 }], tree: TREE }));
+		const guard = new ActionGuard();
+		const tools = localhostTools(daemon, guard);
+		const click = { script: "click 243,139; shot" };
+		const faux = createFauxCore({});
+		faux.setResponses([
+			fauxAssistantMessage(
+				[fauxToolCall("cua_batch", click, { id: "first" }), fauxToolCall("cua_batch", click, { id: "repeat" })],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(fauxToolCall("cua_batch", click, { id: "next" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage(fauxText("DONE")),
+		]);
+		// when
+		const messages = await runAgentLoop(
+			[{ role: "user", content: [{ type: "text", text: "Click Export once." }], timestamp: 0 }],
+			{ messages: [], tools: [agentTool(tools, "cua_batch")] },
+			{ model: faux.getModel(), convertToLlm: (all) => all.filter(isMessage) },
+			(event) => {
+				if (event.type === "turn_start") guard.reset();
+			},
+			undefined,
+			faux.streamSimple,
+		);
+		// then
+		const results = messages.filter((message) => message.role === "toolResult");
+		expect(calls.filter((call) => call.method === "batch")).toHaveLength(2);
+		expect(results.map((result) => [result.toolCallId, result.isError])).toEqual([
+			["first", false],
+			["repeat", false],
+			["next", false],
+		]);
+		expect(results[1]?.content).toEqual([{ type: "text", text: REPEAT_SKIPPED }]);
+	});
+
+	it("#given a model that sends cua_move with its coordinates as strings and again as numbers in one message #when pi's loop validates and runs them #then the pointer moves once", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ ok: true }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		const faux = createFauxCore({});
+		faux.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("cua_move", { x: "108", y: "105" }, { id: "strings" }),
+					fauxToolCall("cua_move", { x: 108, y: 105 }, { id: "numbers" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(fauxText("DONE")),
+		]);
+		// when
+		await runAgentLoop(
+			[{ role: "user", content: [{ type: "text", text: "Point at Actions." }], timestamp: 0 }],
+			{ messages: [], tools: [agentTool(tools, "cua_move")] },
+			{ model: faux.getModel(), convertToLlm: (all) => all.filter(isMessage) },
+			() => undefined,
+			undefined,
+			faux.streamSimple,
+		);
+		// then
+		expect(calls.map((call) => [call.method, call.params["x"], call.params["y"]])).toEqual([["move", 108, 105]]);
+	});
+});
 
 describe("done in pi's agent loop", () => {
 	it.each([
