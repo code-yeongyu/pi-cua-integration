@@ -22,8 +22,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Final, Generic, Literal, Protocol, TypeVar
 
-FIRST_LOOK_MS: Final = 60
-LOOK_INTERVAL_MS: Final = 100
+FIRST_LOOK_MS: Final = 40
+LOOK_INTERVAL_MS: Final = 60
 SETTLE_CAP_MS: Final = 600
 CELL: Final = 8
 CELL_NOISE: Final = 8
@@ -91,8 +91,9 @@ async def settle(
 	await clock.sleep(FIRST_LOOK_MS / 1000)
 	looked_at = clock.now()
 	latest = await look()
-	while looked_at + LOOK_INTERVAL_MS / 1000 <= cap:
-		await clock.sleep(max(0.0, looked_at + LOOK_INTERVAL_MS / 1000 - clock.now()))
+	# A look slower than the interval starts the next one late, and that one must still start within the cap.
+	while (next_look := max(looked_at + LOOK_INTERVAL_MS / 1000, clock.now())) <= cap:
+		await clock.sleep(next_look - clock.now())
 		looked_at = clock.now()
 		previous, latest = latest, await look()
 		moving = _changed(previous.cells, latest.cells)

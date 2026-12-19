@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `localhost.background` (default `false`) leaves the front app to the user: no input brings an app to the front first.
 
 - `cua_move` moves the pointer without clicking (hover), and `cua_drag` presses at `from`, moves to `to` in steps and releases there (for reordering lists, sliders, selecting text). `cua_click` takes `modifiers` (`shift`, `ctrl`, `alt`, `cmd`) held for the whole click.
-- Every input tool (`cua_click`, `cua_move`, `cua_drag`, `cua_type`, `cua_key`, `cua_scroll`) returns a screenshot once the screen settles after the action (`screenshot`, default `true`), so the model sees the result without spending a turn on `cua_screenshot`. The daemon looks again from 60 ms after the action every 100 ms until the change holds still, at most 600 ms, ignoring faint animation and a few moving cells such as a caret or spinner; the result names the settle time and says `No visible change` only when nothing changed. A screenshot that fails after the action reports the action as done.
+- Every input tool (`cua_click`, `cua_move`, `cua_drag`, `cua_type`, `cua_key`, `cua_scroll`) returns a screenshot once the screen settles after the action (`screenshot`, default `true`), so the model sees the result without spending a turn on `cua_screenshot`. The daemon looks again from 40 ms after the action every 60 ms until the change holds still, starting no look after 600 ms, ignoring faint animation and a few moving cells such as a caret or spinner; the result names the settle time and says `No visible change` only when nothing changed. A screenshot that fails after the action reports the action as done.
 
 ### Changed
 
