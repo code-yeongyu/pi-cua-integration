@@ -17,7 +17,7 @@ from typing import Any, Final
 from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
 from .ax_session import AxSession, Snapshot
 from .batch_dialogs import Dialog, Watch
-from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen, named, planned
+from .batch_steps import ACTIONS, AxAct, Expect, Input, Pause, Plan, Reorder, Step, WaitFor, WaitScreen, named, planned
 from .host_input import HostInput
 from .input_actions import Kind, assert_never
 from .screen_geometry import Geometry
@@ -68,7 +68,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 	waited: Settled | None = None
 	before, since = host.session.latest, host.session.revision
 	watch = None if host.desk is None else Watch(host.session, host.app, plan.rule, host.clock)
-	if watch is not None and not await watch.start(planned(plan.steps[:1])):
+	if watch is not None and not await watch.start(planned(plan.steps)):
 		watch = None
 	first = [] if watch is None else watch.take()
 	for index, step in enumerate(plan.steps):
@@ -92,6 +92,8 @@ async def run(plan: Plan, host: Host) -> Outcome:
 					entry["detail"] = f"the screen changed ({waited.outcome})"
 				case Expect():
 					entry["detail"] = await _expect(host, step)
+				case Pause(ms=ms):
+					await host.clock.sleep(ms / 1000)
 				case unreachable:
 					assert_never(unreachable)
 		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - a failed step ends the batch and is reported in its log
@@ -101,7 +103,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 		entry["ms"] = round((host.clock.now() - started) * 1000)
 		log.append(entry)
 		if entry["ok"] and watch is not None and _acts(step):
-			await watch.after_step(planned(plan.steps[index + 1 : index + 2]))
+			await watch.after_step(planned(plan.steps[index + 1 :]))
 		if watch is not None and (answered := watch.take()):
 			entry["answered"] = answered
 		if not entry["ok"]:
@@ -139,7 +141,7 @@ async def _front(host: Host, step: Step) -> str | None:
 			return None if point is None else await host.desk.front_at(kind, point)
 		case AxAct() | Reorder():
 			return await host.desk.front_app(host.app)
-		case WaitFor() | WaitScreen() | Expect():
+		case WaitFor() | WaitScreen() | Expect() | Pause():
 			return None
 		case unreachable:
 			assert_never(unreachable)
@@ -152,7 +154,7 @@ def _acts(step: Step) -> bool:
 			return kind not in QUIET
 		case AxAct() | Reorder():
 			return True
-		case WaitFor() | WaitScreen() | Expect():
+		case WaitFor() | WaitScreen() | Expect() | Pause():
 			return False
 		case unreachable:
 			assert_never(unreachable)

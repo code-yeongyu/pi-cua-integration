@@ -21,6 +21,7 @@ export interface Script {
 
 type Line =
 	| { readonly kind: "step"; readonly step: BatchStep }
+	| { readonly kind: "steps"; readonly steps: ReadonlyArray<BatchStep> }
 	| { readonly kind: "app"; readonly app: string }
 	| { readonly kind: "shot" }
 	| { readonly kind: "ondialog"; readonly press: ReadonlyArray<string> }
@@ -36,7 +37,6 @@ const ID = /^e\d+$/;
 /** A bare word names a role when it is lower case or starts with AX, so `press Done` is caught: names are quoted. */
 const ROLE = /^(?:[a-z][A-Za-z]*|AX[A-Za-z]*)$/;
 const NUMBER = /^-?\d+$/;
-const DURATION = /^(\d+(?:\.\d+)?)(ms|s)$/;
 const ACTIONS: Readonly<Record<string, AxAction>> = AX_ACTIONS;
 const BUTTONS: Readonly<Record<string, MouseButton>> = { left: "left", right: "right", middle: "middle" };
 const CLICKS: Readonly<Record<string, number>> = { x1: 1, x2: 2, x3: 3, double: 2, triple: 3 };
@@ -58,6 +58,9 @@ export function parseScript(source: string): Script {
 		switch (line.kind) {
 			case "step":
 				steps.push(line.step);
+				break;
+			case "steps":
+				steps.push(...line.steps);
 				break;
 			case "app":
 				if (app !== undefined) throw twice("app");
@@ -100,7 +103,7 @@ function parseLine(scan: Scanner): Line {
 		case "click":
 			return { kind: "step", step: click(scan) };
 		case "move":
-			return { kind: "step", step: scan.end({ do: "move", ...scan.point("move") }) };
+			return move(scan);
 		case "drag":
 			return { kind: "step", step: drag(scan) };
 		case "scroll":
@@ -143,6 +146,10 @@ function reorder(scan: Scanner): BatchStep {
 }
 
 function wait(scan: Scanner): BatchStep {
+	const ms = duration(scan);
+	if (ms !== undefined) {
+		return scan.end({ do: "pause", ms });
+	}
 	if (scan.keyword("screen")) {
 		return { do: "wait_for", screenChange: true, timeoutMs: suffixes(scan, "wait screen", false).timeoutMs };
 	}
@@ -167,21 +174,36 @@ function suffixes(scan: Scanner, verb: string, element: boolean): { gone: boolea
 	let gone: boolean | undefined;
 	let timeoutMs: number | undefined;
 	while (!scan.atEnd()) {
+		const ms = timeoutMs === undefined ? duration(scan) : undefined;
+		if (ms !== undefined) {
+			timeoutMs = ms;
+			continue;
+		}
 		const word = scan.token().toLowerCase();
-		const match = DURATION.exec(word);
 		if (element && gone === undefined && (word === "gone" || word === "appears")) {
 			gone = word === "gone";
-		} else if (match !== null && timeoutMs === undefined) {
-			timeoutMs = Math.round(Number(match[1]) * (match[2] === "s" ? 1000 : 1));
-			if (timeoutMs > MAX_WAIT_MS) {
-				throw scan.error(`a wait lasts at most ${MAX_WAIT_MS / 1000}s.`);
-			}
 		} else {
 			const takes = element ? "gone, and a timeout such as 5s" : "a timeout such as 5s";
 			throw scan.error(`${JSON.stringify(word)} is unexpected; ${verb} takes ${takes}. Quote a value to add more.`);
 		}
 	}
 	return { gone: gone === true, timeoutMs };
+}
+
+/** A time such as 1.5s or 500ms, if one comes next: a wait's timeout, a pause, or how long a move rests. */
+function duration(scan: Scanner): number | undefined {
+	const ms = scan.maybeDuration();
+	if (ms !== undefined && ms > MAX_WAIT_MS) {
+		throw scan.error(`a wait lasts at most ${MAX_WAIT_MS / 1000}s.`);
+	}
+	return ms;
+}
+
+/** A hover; with a time such as 1.5s the pointer rests there that long, as a tooltip needs, before the next step. */
+function move(scan: Scanner): Line {
+	const step: BatchStep = { do: "move", ...scan.point("move") };
+	const ms = duration(scan);
+	return scan.end(ms === undefined ? { kind: "step", step } : { kind: "steps", steps: [step, { do: "pause", ms }] });
 }
 
 function click(scan: Scanner): BatchStep {

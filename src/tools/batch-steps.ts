@@ -132,6 +132,17 @@ export const BatchStepParam = Type.Union([
 		strict,
 	),
 	Type.Object({ do: Type.Literal("expect"), id: checkedId, name, role, value, gone }, strict),
+	Type.Object(
+		{
+			do: Type.Literal("pause"),
+			ms: Type.Integer({
+				minimum: 0,
+				maximum: 15_000,
+				description: "Milliseconds to wait, as for a tooltip to show after a move.",
+			}),
+		},
+		strict,
+	),
 ]);
 
 /** A JSON step as the daemon takes it: an ax_act's action by its full name. */
@@ -166,6 +177,8 @@ export function describeStep(step: BatchStep): string {
 				: `wait for ${describeElement(step)}${step.gone === true ? " to go" : ""}`;
 		case "expect":
 			return `expect ${step.gone === true ? "no " : ""}${describeElement(step)}`;
+		case "pause":
+			return `wait ${step.ms} ms`;
 		default:
 			return unreachable(step);
 	}

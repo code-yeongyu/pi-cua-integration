@@ -293,6 +293,12 @@ result = run(test_daemon.${request})
 			raised: "ValueError",
 		},
 		{
+			case: "a pause over 15 s",
+			target: '{"target_kind": "localhost"}',
+			steps: '[{"do": "type", "text": "a"}, {"do": "pause", "ms": 15001}]',
+			raised: "ValueError",
+		},
+		{
 			case: "an accessibility check on a sandbox",
 			target: '{"target_kind": "sandbox", "target_name": "vm"}',
 			steps: '[{"do": "click", "x": 1, "y": 1}, {"do": "expect", "name": "Saved"}]',
@@ -507,6 +513,65 @@ print(json.dumps([[step["ok"] for step in result["steps"]], base64.b64decode(sho
 `);
 		// then
 		expect(result).toEqual([[true, true], "look 4", "settled"]);
+	});
+
+	it("#given a hover followed by a 1.5 s pause #when the batch runs #then the screenshot settles only after the pause, against the look taken before the hover", async () => {
+		// given
+		const source = `${AX_FAKES}
+class HoverHost(FakeHost):
+	async def move(self, x, y):
+		events.append(["move", x, y])
+
+tooltip = screen((5, 6))
+test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=[screen(), tooltip, tooltip], host=HoverHost())
+looked = []
+plain_looker = test_daemon._looker
+
+def timed_looker(key, target, kind):
+	look = plain_looker(key, target, kind)
+
+	async def timed():
+		looked.append(round(test_daemon._clock.now() * 1000))
+		return await look()
+
+	return timed
+
+test_daemon._looker = timed_looker
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+	{"do": "move", "x": 10, "y": 20},
+	{"do": "pause", "ms": 1500},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([events, [step["ok"] for step in result["steps"]], looked, result["screenshot"]["settle"]]))
+`);
+		// then
+		expect(result).toEqual([[["move", 21, 41]], [true, true], [0, 1540, 1600], "settled"]);
+	});
+
+	it("#given a press that raises a permission sheet and a pause after it #when the step after the pause presses a button of the sheet #then the sheet counts as planned for and the press goes to it", async () => {
+		// given
+		const source = `${PERMISSION}
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "name": "Next", "action": "press"},
+	{"do": "pause", "ms": 300},
+	{"do": "ax_act", "name": "Allow", "role": "button", "action": "press"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"]], "dialog": result.get("dialog")}))
+`);
+		// then
+		expect(result).toEqual({
+			events: [
+				["perform", "Next", "AXPress"],
+				["perform", "Allow", "AXPress"],
+			],
+			ok: [true, true, true],
+			dialog: null,
+		});
 	});
 
 	it("#given a form read into the tree #when a batch checks its field by id, sets it, waits for the new value and checks the old one #then checks by id read the field as it is now and a miss says what it shows", async () => {

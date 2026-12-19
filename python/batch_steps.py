@@ -61,6 +61,13 @@ class Expect:
 	element_id: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Pause:
+	"""Wait a set time, as for a tooltip to show after a move."""
+
+	ms: int
+
+
 def named(selector: ax_tree.Selector, element_id: str | None) -> str:
 	"""What a wait or check looks for, as its messages name it: the selector, or the id and the value it must show."""
 	if element_id is None:
@@ -68,14 +75,17 @@ def named(selector: ax_tree.Selector, element_id: str | None) -> str:
 	return element_id if selector.value is None else f"{element_id} ={ax_tree.quote(selector.value)}"
 
 
-Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect
+Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect | Pause
 ACTIONS: Final = (Input, AxAct, Reorder)
 
 
 def planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
-	"""The elements the next step names: a dialog that shows one of them is the one the steps planned for."""
+	"""The elements the next step after any pauses names: a dialog that shows one of them is the one the steps planned
+	for."""
 	for step in following:
 		match step:
+			case Pause():
+				continue
 			case (
 				AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector))
 				| Reorder(request=list_reorder.ReorderRequest(target=ax_tree.Selector() as selector))
@@ -139,13 +149,15 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 			case "wait_for" if raw.get("screen_change"):
 				if any(raw.get(field) is not None for field in ("id", "name", "role", "value", "gone")):
 					raise ValueError("a screen_change wait takes no id, name, role, value or gone.")
-				return WaitScreen(_timeout(raw))
+				return WaitScreen(_milliseconds(raw, "timeout_ms", WAIT_DEFAULT_MS))
 			case "wait_for":
 				selector, element_id = _check(raw)
-				return WaitFor(selector, raw.get("gone") is True, _timeout(raw), element_id)
+				return WaitFor(selector, raw.get("gone") is True, _milliseconds(raw, "timeout_ms", WAIT_DEFAULT_MS), element_id)
 			case "expect":
 				selector, element_id = _check(raw)
 				return Expect(selector, raw.get("gone") is True, element_id)
+			case "pause":
+				return Pause(_milliseconds(raw, "ms"))
 			case _:
 				raise ValueError(f"unknown step {kind!r}.")
 	except (ValueError, TypeError) as error:
@@ -167,8 +179,8 @@ def _check(raw: Mapping[str, Any]) -> tuple[ax_tree.Selector, str | None]:
 	return selector, element_id
 
 
-def _timeout(raw: Mapping[str, Any]) -> int:
-	timeout = raw.get("timeout_ms", WAIT_DEFAULT_MS)
-	if isinstance(timeout, bool) or not isinstance(timeout, int) or not 0 <= timeout <= WAIT_MAX_MS:
-		raise ValueError(f"timeout_ms must be a whole number from 0 to {WAIT_MAX_MS}.")
-	return timeout
+def _milliseconds(raw: Mapping[str, Any], field: str, default: int | None = None) -> int:
+	value = raw.get(field, default)
+	if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= WAIT_MAX_MS:
+		raise ValueError(f"{field} must be a whole number from 0 to {WAIT_MAX_MS}.")
+	return value

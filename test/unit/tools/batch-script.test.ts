@@ -38,6 +38,8 @@ describe("cua_batch scripts", () => {
 		},
 		{ script: "wait e3 = Ready to ship", step: { do: "wait_for", id: "e3", value: "Ready to ship" } },
 		{ script: "wait screen 1.5s", step: { do: "wait_for", screenChange: true, timeoutMs: 1500 } },
+		{ script: "wait 1s", step: { do: "pause", ms: 1000 } },
+		{ script: "wait 250MS", step: { do: "pause", ms: 250 } },
 		{ script: 'expect e3 = "Ada"', step: { do: "expect", id: "e3", value: "Ada" } },
 		{
 			script: 'expect textfield "Title" = Office move',
@@ -82,6 +84,16 @@ describe("cua_batch scripts", () => {
 		});
 	});
 
+	it("#given a move with a time after its point #when the script is parsed #then the pointer moves there and the batch waits that long before the next step", () => {
+		// when
+		const parsed = parseScript("move 125,140 1.5s; shot");
+		// then
+		expect(parsed.steps).toEqual([
+			{ do: "move", x: 125, y: 140 },
+			{ do: "pause", ms: 1500 },
+		]);
+	});
+
 	it("#given done without an answer #when the script is parsed #then done is true", () => {
 		// when
 		const parsed = parseScript("press e2; done");
@@ -111,6 +123,9 @@ describe("cua_batch scripts", () => {
 		{ case: "a click without a point", script: "click e5" },
 		{ case: "a scroll without an amount", script: "scroll 10,20" },
 		{ case: "a wait over 15 s", script: 'wait "Saved" 20s' },
+		{ case: "a pause over 15 s", script: "wait 16s" },
+		{ case: "a move rest over 15 s", script: "move 10,20 20s" },
+		{ case: "a move with a word after its point", script: "move 10,20 soon" },
 		{ case: "an expect with a timeout", script: 'expect "Saved" 5s' },
 		{ case: "a quote that is not closed", script: "type 'oops" },
 		{ case: "an empty name in a reorder", script: "reorder e2 Apple,,Pear" },

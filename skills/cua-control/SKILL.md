@@ -88,9 +88,11 @@ cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"
 | `reorder e2 Print slides, Send invites` | Drag a list's rows into this order (below) |
 | `wait "Saved"`, `wait e9 gone`, `wait e3 = Done`, `wait sheet 5s` | Wait for an element, for it to go, for a value (default 3s, at most 15s) |
 | `wait screen` | Wait for the screen to change after the last action |
+| `wait 1s`, `wait 500ms` | Wait that long (at most 15s) |
 | `expect e3 = Ada`, `expect "Error" gone` | Check what an element shows (a field's value; a row's, button's or text's name), or that nothing matches |
 | `click 120,340`, `click 120,340 right x2 cmd` | Pixel steps in the latest screenshot; a click may add `right` or `middle`, `x2` or `x3`, and keys to hold |
 | `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` | Hover, drag, scroll (`dy`, negative is down, or `dx,dy`) |
+| `move 50,50 1.5s` | Hover and rest there that long before the next step, as a tooltip needs |
 | `type hello world`, `key cmd+s`, `key Tab Return` | Type text; press one chord or several |
 
 - Name an element by its id (`e12`), by its name in quotes
@@ -181,8 +183,8 @@ unavailable. Pixel steps batch the same way:
 click 412,300; type ada; key Tab; type correct horse; key Return
 ```
 
-To read a tooltip, hover and wait for it in one call:
-`move 453,138; wait screen` returns the screenshot that shows it. A tooltip shows about a second
+To read a tooltip, hover and rest in one call: `move 453,138 1.5s; shot`
+returns the screenshot taken after the pointer rested there, which shows it. A tooltip shows about a second
 after the pointer rests, and only in the app in front. Check the tree first:
 a tooltip it shows as `help="..."` needs no hover.
 

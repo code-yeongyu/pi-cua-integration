@@ -5,6 +5,7 @@ import { CuaScriptError } from "../cua/errors.js";
 const OPENERS = " \t\r\n;=,(";
 const ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t", r: "\r", '"': '"', "'": "'", "\\": "\\" };
 const POINT = /^\(?\s*(-?\d+)(?:\s*,\s*|\s+)(-?\d+)\s*\)?(?=\s|$)/;
+const DURATION = /^(\d+(?:\.\d+)?)(ms|s)(?=\s|$)/i;
 
 /** A script's steps: split at line breaks and at ";" outside quotes, trimmed, blank ones dropped. */
 export function splitSteps(source: string): string[] {
@@ -162,6 +163,17 @@ export class Scanner {
 		}
 		this.#at += match[0].length;
 		return { x: Number(match[1]), y: Number(match[2]) };
+	}
+
+	/** A time such as 1.5s or 500ms, in whole milliseconds, if one comes next; it is read when it does. */
+	maybeDuration(): number | undefined {
+		this.#skip();
+		const match = DURATION.exec(this.#text.slice(this.#at));
+		if (match === null) {
+			return undefined;
+		}
+		this.#at += match[0].length;
+		return Math.round(Number(match[1]) * (match[2]?.toLowerCase() === "s" ? 1000 : 1));
 	}
 
 	#until(stop: string): string {

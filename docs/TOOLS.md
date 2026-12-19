@@ -74,7 +74,7 @@ cua_click({
 cua_move({ x: number, y: number, screenshot?: boolean, sandbox?: string })
 ```
 
-Moves the pointer without clicking, for hover effects (toolbars, tooltips, menus that open on hover). A tooltip shows about a second after the pointer rests and only in the app in front; `cua_batch` with a `move` step and then `{ do: "wait_for", screenChange: true, timeoutMs: 3000 }` returns the screenshot that shows it.
+Moves the pointer without clicking, for hover effects (toolbars, tooltips, menus that open on hover). A tooltip shows about a second after the pointer rests and only in the app in front; `cua_batch` with a `move` step and then `{ do: "wait_for", screenChange: true, timeoutMs: 3000 }` returns the screenshot that shows it, and so does the script `move 453,138 1.5s; shot`, which rests the pointer 1.5 s before the settled screenshot.
 
 ### `cua_drag`
 
@@ -194,7 +194,8 @@ cua_batch({
     { do: "reorder", id? | name? + role?, order: ["row name", ...] },   // drag a list's rows into this order
     { do: "wait_for", id? | name? + role?, value?, gone?, timeoutMs? },  // an element appears (or goes)
     { do: "wait_for", screenChange: true, timeoutMs? },          // the screen changes after the last action
-    { do: "expect", id? | name? + role?, value?, gone? }
+    { do: "expect", id? | name? + role?, value?, gone? },
+    { do: "pause", ms }                                          // wait this long, at most 15000 ms
   ],
   app?: string,         // the app accessibility steps read; default: the latest cua_ui_tree's
   screenshot?: boolean,
@@ -211,8 +212,10 @@ Give the steps as `script` or as `steps`, not both. A script has one step per li
 | `press e2`, `set e6 9` (`pick e6 9`), `focus e4`, `menu e5`, `select e30` | `ax_act` with `action` `press`, `set_value`, `focus`, `show_menu`, `select` |
 | `reorder e2 Print slides, Send invites` | `reorder` with `order` |
 | `wait "Saved"`, `wait e9 gone`, `wait e3 = Done 5s` (a quoted value before a timeout), `wait screen 2s` | `wait_for`; `5s` or `2500ms` is `timeoutMs` |
+| `wait 1s`, `wait 500ms` (a time alone) | `pause` with `ms` |
 | `expect e3 = Ada`, `expect "Error" gone` | `expect` |
 | `click 120,340 right x2 cmd+shift`, `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` or `scroll 400,300 3,0` | `click`, `move`, `drag`, `scroll` (`dy`, or `dx,dy`) |
+| `move 50,50 1.5s` (a hover that rests, as a tooltip needs) | `move`, then `pause` with `ms`: two steps |
 | `type hello world`, `key cmd+s`, `key Tab Return` | `type`, `key` (one chord, or several) |
 | `app BenchLab`, `shot`, `ondialog Save, "Don't Save"`, `done Saved the form` | the options `app`, `screenshot: true`, `onDialog`, `done`; not steps |
 
