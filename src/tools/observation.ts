@@ -44,7 +44,7 @@ function describeScreen(screen: BatchScreen): string | undefined {
 		case "captured":
 			return `Screenshot ${screen.screenshot.width}x${screen.screenshot.height}.`;
 		case "failed":
-			return `The screenshot failed (${screen.error}); call cua_screenshot to see the screen.`;
+			return `The screenshot failed (${screen.error}); take a screenshot to see the screen.`;
 		default:
 			return unreachable(screen);
 	}

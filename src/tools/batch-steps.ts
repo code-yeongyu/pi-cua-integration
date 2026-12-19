@@ -9,11 +9,13 @@ const strict = { additionalProperties: false };
 const name = Type.Optional(Type.String({ description: "Text the element's name contains (any case)." }));
 const role = Type.Optional(Type.String({ description: "Accessibility role, e.g. AXButton (the AX is optional)." }));
 const value = Type.Optional(
-	Type.String({ description: "The element's exact value as cua_ui_tree shows it: text without quotes, on or off." }),
+	Type.String({
+		description: "The element's exact value as the accessibility tree shows it: text without quotes, on or off.",
+	}),
 );
 const gone = Type.Optional(Type.Boolean({ description: "Look for no element matching instead." }));
 const checkedId = Type.Optional(
-	Type.String({ description: "Element id from the latest cua_ui_tree, instead of name and role." }),
+	Type.String({ description: "Element id from the latest accessibility tree, instead of name and role." }),
 );
 
 export const AxActionParam = Type.Union(
@@ -85,7 +87,7 @@ export const BatchStepParam = Type.Union([
 		{
 			do: Type.Literal("ax_act"),
 			id: Type.Optional(
-				Type.String({ description: "Element id from the latest cua_ui_tree; or give name and role." }),
+				Type.String({ description: "Element id from the latest accessibility tree; or give name and role." }),
 			),
 			name,
 			role,
@@ -100,7 +102,7 @@ export const BatchStepParam = Type.Union([
 			id: Type.Optional(
 				Type.String({
 					description:
-						"The list's id (AXTable, AXOutline or AXList) from the latest cua_ui_tree; or give name and role.",
+						"The list's id (AXTable, AXOutline or AXList) from the latest accessibility tree; or give name and role.",
 				}),
 			),
 			name,
@@ -109,7 +111,7 @@ export const BatchStepParam = Type.Union([
 				minItems: 1,
 				maxItems: 200,
 				description:
-					"Row names top to bottom as cua_ui_tree shows them; rows not named keep their order below the named ones.",
+					"Row names top to bottom as the accessibility tree shows them; rows not named keep their order below the named ones.",
 			}),
 		},
 		strict,

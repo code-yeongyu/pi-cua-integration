@@ -23,7 +23,7 @@ export function createScreenshotTool(manager: SandboxManager, client: CuaClient)
 		name: "cua_screenshot",
 		label: "Cua: screenshot",
 		description:
-			"Capture a screenshot of the current Cua target (sandbox or host), scaled to fit the model. The image is returned as an image content block; the text block reports its size. cua_click and cua_scroll take pixel coordinates in the latest screenshot.",
+			"Capture a screenshot of the current Cua target (sandbox or host), scaled to fit the model. The image is returned as an image content block; the text block reports its size. Clicks and scrolls take pixel coordinates in the latest screenshot.",
 		parameters: ScreenshotParams,
 		async execute(_toolCallId, params) {
 			const target = manager.resolveTarget(params.sandbox);

@@ -341,8 +341,8 @@ class Daemon:
 	async def handle_ui_tree(self, params: dict[str, Any]) -> dict[str, Any]:
 		if params.get("target_kind") != "localhost":
 			raise ax_api.AxUnavailableError(
-				"cua_ui_tree reads the macOS host's accessibility tree in localhost mode; this target has none."
-				+ " Use cua_screenshot and pixel actions."
+				"The accessibility tree is read from the macOS host in localhost mode; this target has none."
+				+ " Use screenshots and pixel actions."
 			)
 		target = await self._resolve_target(params)
 		request = ax_session.TreeRequest.parse(params)

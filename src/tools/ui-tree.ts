@@ -11,7 +11,7 @@ export const UiTreeParams = Type.Object(
 		app: Type.Optional(
 			Type.String({
 				description:
-					"Read this app's window instead of the frontmost one (e.g. 'BenchLab'); the app comes to the front first unless localhost.background is set, so its window shows all it has. Later cua_ax_act and cua_batch steps act in the same app.",
+					"Read this app's window instead of the frontmost one (e.g. 'BenchLab'); the app comes to the front first unless localhost.background is set, so its window shows all it has. Later element actions and batch steps act in the same app.",
 			}),
 		),
 		query: Type.Optional(
@@ -49,7 +49,7 @@ export function createUiTreeTool(manager: SandboxManager, client: CuaClient): To
 		name: "cua_ui_tree",
 		label: "Cua: accessibility tree",
 		description:
-			'List the controls, text and named icons of the frontmost window (or app\'s) from the macOS accessibility tree, one line each: `[e12] AXButton "Apply" @412,300 80x22 [press]` gives an id for cua_ax_act and cua_batch, the role and name, the value of fields, checkboxes and pop-ups (="Ada", =on), the centre and size in pixels of the latest screenshot, the actions it takes, its tooltip (help="...", readable without hovering) and its state (focused, selected, disabled). A table or outline row reads `[e30] AXRow #2 "Banana" @640,412 280x24 [select]`: its place from the top, its cells\' text, centre and size; the rows on screen of the focused list are read first. An open sheet or dialog is what the app has in focus, so it is listed instead of the window behind it. Far cheaper than a screenshot and exact about names and values; act on what it lists with a cua_batch script. Returns a revision; pass it as since to list only what changed. Localhost mode on macOS only.',
+			'List the controls, text and named icons of the frontmost window (or app\'s) from the macOS accessibility tree, one line each: `[e12] AXButton "Apply" @412,300 80x22 [press]` gives an id for element actions and batch steps, the role and name, the value of fields, checkboxes and pop-ups (="Ada", =on), the centre and size in pixels of the latest screenshot, the actions it takes, its tooltip (help="...", readable without hovering) and its state (focused, selected, disabled). A table or outline row reads `[e30] AXRow #2 "Banana" @640,412 280x24 [select]`: its place from the top, its cells\' text, centre and size; the rows on screen of the focused list are read first. An open sheet or dialog is what the app has in focus, so it is listed instead of the window behind it. Far cheaper than a screenshot and exact about names and values; act on what it lists with a batch script. Returns a revision; pass it as since to list only what changed. Localhost mode on macOS only.',
 		parameters: UiTreeParams,
 		async execute(_toolCallId, params) {
 			const target = manager.resolveTarget(params.sandbox);

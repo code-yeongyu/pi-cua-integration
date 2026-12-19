@@ -422,7 +422,7 @@ describe("cua_ax_act", () => {
 
 	it("#given an element that changed since the tree #when the action runs #then the tool fails with the reason and the next action in the message is skipped", async () => {
 		// given
-		const reason = 'ElementError: e6 was AXButton "Apply" but is now AXButton "Delete"; call cua_ui_tree again.';
+		const reason = 'ElementError: e6 was AXButton "Apply" but is now AXButton "Delete"; read the tree again.';
 		const { daemon, calls } = fakeDaemon((call) =>
 			call.method === "batch" ? { steps: [{ ok: false, ms: 3, error: reason }], tree: TREE } : { ok: true },
 		);

@@ -134,7 +134,7 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 			raise
 	menu = _poll(waiting, lambda: _child_menu(api, node.element))
 	if menu is None:
-		raise ElementError(f"Pressing {shown} opened no menu; press it, then press the item from cua_ui_tree.")
+		raise ElementError(f"Pressing {shown} opened no menu; press it, then read the tree again and press the item.")
 	items = _menu_items(api, menu)
 	wanted = ax_tree.fold(value)
 	exact = [item for item in items if ax_tree.fold(item[1]) == wanted]

@@ -21,10 +21,10 @@ const START_TREE_CHARS = 12_000;
 export const CUA_SECTION_TAG = "cua_tools";
 /** The cua section's line about the tree a run starts with; only a run that reads one gets it. */
 export const START_TREE_LINE =
-	"When the screen's accessibility tree could be read as the task starts, it follows the task: act on its ids, and call cua_ui_tree only when it is missing or stale.";
-const BATCH_LINE = "Do each screen's work in one cua_batch script, and write no text between tool calls.";
+	"When the screen's accessibility tree could be read as the task starts, it follows the task: act on its ids, and read the tree again only when it is missing or stale.";
+const BATCH_LINE = "Do each screen's work in one batch script, and write no text between tool calls.";
 const DONE_LINE =
-	"Finish in the cua_batch that makes the final submit: end it with `wait screen; done <final reply>` when you cannot know what will confirm it, else with expect checks and done. When these instructions ask you to finish by replying DONE (or another word or status), that word is the final reply: `wait screen; done DONE`. The done line IS your final reply, so never send a separate final message after a batch that passed. If a step fails, a dialog stays open, or the end looks like another step of the task (buttons no step names came up, or much of the window changed), the run goes on and the result says why.";
+	"Finish in the batch that makes the final submit: end it with `wait screen; done <final reply>` when you cannot know what will confirm it, else with expect checks and done. When these instructions ask you to finish by replying DONE (or another word or status), that word is the final reply: `wait screen; done DONE`. The done line IS your final reply, so never send a separate final message after a batch that passed. If a step fails, a dialog stays open, or the end looks like another step of the task (buttons no step names came up, or much of the window changed), the run goes on and the result says why.";
 const REPLY_LINE =
 	"When you end with a text reply instead of done, reply with only the final word these instructions ask for, such as DONE, and nothing else (one short line when they ask for none).";
 
@@ -92,7 +92,7 @@ async function startScreen(client: CuaClient, target: Target, prompt: string): P
 	const read = { namedIn: prompt, maxNodes: START_TREE_NODES, timeoutMs: START_TREE_TIMEOUT_MS };
 	const tree = await unlessDaemonFails(client.uiTree(target, read));
 	if (tree === undefined) return undefined;
-	const text = `The screen as this task starts (cua_ui_tree; its ids and revision hold):\n${clip(treeText(tree))}`;
+	const text = `The screen's accessibility tree as this task starts (its ids and revision hold):\n${clip(treeText(tree))}`;
 	const shot = tree.sparse ? await unlessDaemonFails(client.screenshot(target, START_SHOT_TIMEOUT_MS)) : undefined;
 	if (shot === undefined) return text;
 	const follows = `The tree leaves out what the window shows, so a ${shot.width}x${shot.height} screenshot of the screen follows; pixel steps use its coordinates.`;
@@ -115,5 +115,5 @@ async function unlessDaemonFails<T>(call: Promise<T>): Promise<T | undefined> {
 function clip(text: string): string {
 	if (text.length <= START_TREE_CHARS) return text;
 	const cut = text.lastIndexOf("\n", START_TREE_CHARS);
-	return `${text.slice(0, cut)}\n(The list is cut here; cua_ui_tree lists the rest.)`;
+	return `${text.slice(0, cut)}\n(The list is cut here; reading the tree again lists the rest.)`;
 }

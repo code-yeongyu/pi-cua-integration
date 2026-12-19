@@ -169,7 +169,7 @@ def _longest_rising(ranks: Sequence[int]) -> set[int]:
 def _wanted(names: tuple[str, ...], order: Sequence[str], shown: str) -> tuple[str, ...]:
 	"""The whole order to reach: the requested rows in that order, then the other rows as they are now."""
 	if len(set(names)) < len(names):
-		raise ElementError(f"Rows of {shown} share a name, so they cannot be told apart by name; drag them with cua_drag.")
+		raise ElementError(f"Rows of {shown} share a name, so they cannot be told apart by name; drag them by their pixels instead.")
 	picked = [_row_named(names, name, shown) for name in order]
 	if len(set(picked)) < len(picked):
 		raise ElementError(f"The order names a row of {shown} more than once: {', '.join(order)}.")
@@ -198,7 +198,7 @@ def _list_of(session: AxSession, target: str | ax_tree.Selector, app: str | None
 		if node.role in ax_tree.ROW_ROLES and (parent := api.read(node.element, ("AXParent",)).get("AXParent")):
 			node = ax_tree.describe(api, parent)
 		if node.role not in ax_tree.LIST_ROLES:
-			raise ElementError(f"{ax_tree.label(node)} is not a table, outline or list; use the list's id from cua_ui_tree.")
+			raise ElementError(f"{ax_tree.label(node)} is not a table, outline or list; use the list's id from the accessibility tree.")
 		return node, _span(api, node.element)
 
 
@@ -225,7 +225,7 @@ def _read(api: Api, container: Any, span: Span | None) -> _Rows:
 		else:
 			nodes = tuple(ax_tree.describe(api, row) for row in rows[: MAX_ROWS + 1])
 		if len(nodes) > MAX_ROWS:
-			raise ElementError(f"The list has more than {MAX_ROWS} rows; drag its rows with cua_drag.")
+			raise ElementError(f"The list has more than {MAX_ROWS} rows; drag its rows by their pixels instead.")
 		visible = values.get("AXVisibleRows")
 		on_screen = None if visible is None else set(visible)
 		shown = frozenset(index for index, node in enumerate(nodes) if on_screen is None or node.element in on_screen)

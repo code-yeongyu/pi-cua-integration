@@ -198,7 +198,7 @@ class AxSession:
 	def _listed(self, element_id: str) -> ax_ids.Listed:
 		listed = self._ids.get(element_id)
 		if listed is None:
-			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
+			raise ElementError(f"{element_id} is not in the latest accessibility tree; read the tree again.")
 		return listed
 
 	def _remember(self, lines: dict[str, str]) -> int:
@@ -224,11 +224,11 @@ class AxSession:
 		if node is None:
 			node = ax_ids.locate(listed, *self._walk(api, app))
 		if node is None and unread is not None:
-			raise ElementError(f"{element_id} ({was}) cannot be read any more ({unread}); call cua_ui_tree again.") from unread
+			raise ElementError(f"{element_id} ({was}) cannot be read any more ({unread}); read the tree again.") from unread
 		if node is None:
-			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
+			raise ElementError(f"{element_id} is not in the latest accessibility tree; read the tree again.")
 		if (node.role, node.name) != (listed.role, listed.name):
-			raise ElementError(f"{element_id} was {was} but is now {ax_tree.label(node)}; call cua_ui_tree again.")
+			raise ElementError(f"{element_id} was {was} but is now {ax_tree.label(node)}; read the tree again.")
 		return node
 
 	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:

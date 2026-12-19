@@ -739,7 +739,7 @@ print(json.dumps([button, [[step["ok"], step.get("detail", step.get("error"))] f
 			[
 				[true, 'Pressed AXButton "Discard".'],
 				[true, "e2 is gone"],
-				[false, "ElementError: e99 is not in the latest cua_ui_tree; call cua_ui_tree again."],
+				[false, "ElementError: e99 is not in the latest accessibility tree; read the tree again."],
 			],
 		]);
 	});

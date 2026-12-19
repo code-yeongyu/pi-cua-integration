@@ -26,7 +26,7 @@ export const BatchParams = Type.Object(
 		app: Type.Optional(
 			Type.String({
 				description:
-					"App whose window the accessibility steps read; default: the app of the latest cua_ui_tree, else the frontmost app.",
+					"App whose window the accessibility steps read; default: the app of the latest accessibility tree, else the frontmost app.",
 			}),
 		),
 		screenshot: Type.Optional(
@@ -62,7 +62,7 @@ export const DIALOG_ADVICE =
 	"If the task mentions a prompt, permission request, or unsaved-changes question, add `ondialog <answer>` to the batch before it appears.";
 
 const DESCRIPTION = `Run up to 32 steps in one call, in order; it stops at the first that fails or whose check misses, and answers with one line per step, then what changed in the accessibility tree and/or a screenshot. Write the steps as script, one per line or separated by ';':
-set e6 9; pick e8 Medium; press e2   (ids from cua_ui_tree; set: a field's text, the pop-up item, on/off, a number)
+set e6 9; pick e8 Medium; press e2   (ids from the accessibility tree; set: a field's text, the pop-up item, on/off, a number)
 focus e4; menu e5; select e30   (keyboard focus, context menu, select a table row)
 press button "Done"; set "Email" a@b.co   (a name in quotes, optionally after a role)
 wait "Saved"; wait e9 gone; wait e3 = Done; wait sheet 5s; wait screen; wait 1s   (default 3s, at most 15s; name what you wait for: a time alone only waits until the screen settles)
