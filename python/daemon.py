@@ -40,11 +40,11 @@ def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
 	return tuple(importlib.import_module(f"pi_cua.{name}") for name in names)
 
 
-action_batch, ax_api, ax_session, batch_steps, host_input, host_pointer = _import_siblings(
-	"action_batch", "ax_api", "ax_session", "batch_steps", "host_input", "host_pointer"
+action_batch, ax_api, ax_session, batch_steps, host_background, host_input, host_pointer = _import_siblings(
+	"action_batch", "ax_api", "ax_session", "batch_steps", "host_background", "host_input", "host_pointer"
 )
-input_actions, screen_capture, screen_settle, screen_sources = _import_siblings(
-	"input_actions", "screen_capture", "screen_settle", "screen_sources"
+input_actions, screen_capture, screen_settle, screen_sources, skylight = _import_siblings(
+	"input_actions", "screen_capture", "screen_settle", "screen_sources", "skylight"
 )
 
 DAEMON_VERSION = "0.2.0"
@@ -192,6 +192,7 @@ class Daemon:
 		self._ax = ax_session.AxSession(ax_api.load)
 		self._clock = screen_settle.MONOTONIC
 		self._where = host_pointer.location
+		self._background = host_background.BackgroundDesk(self._ax, skylight.load)
 		self._lock: asyncio.Lock | None = None
 		self._stop: asyncio.Event | None = None
 
@@ -348,7 +349,7 @@ class Daemon:
 		request = ax_session.TreeRequest.parse(params)
 		if request.app is None and request.named_in is not None:
 			request = replace(request, app=await asyncio.to_thread(self._ax.named_app, request.named_in))
-		front = await self._desk(params).front_app(request.app)
+		front = await self._desk(params).ready_app(request.app)
 		geometry = await self._ax_geometry(target)
 		snapshot = await asyncio.to_thread(self._ax.read, request.app, geometry, request.limits)
 		if front is not None and snapshot.sparse:
@@ -371,11 +372,11 @@ class Daemon:
 		target = await self._resolve_target(params)
 		kind = params.get("target_kind")
 		key = _target_key(kind, params.get("target_name"))
-		device, desk = self._device(kind, target), self._desk(params)
+		app = ax_session.text_param(params.get("app")) or self._ax.app
+		device, desk = self._device(params, target, app), self._desk(params)
 		plan = batch_steps.parse(
 			params, self._input_parser(key, device), on_host=desk is not None, tree_seen=self._ax.revision is not None
 		)
-		app = ax_session.text_param(params.get("app")) or self._ax.app
 		host = action_batch.Host(
 			look=self._looker(key, target, kind),
 			session=self._ax,
@@ -399,20 +400,26 @@ class Daemon:
 		target = await self._resolve_target(params)
 		key = _target_key(params.get("target_kind"), params.get("target_name"))
 		desk = self._desk(params)
-		step = self._input_parser(key, self._device(params.get("target_kind"), target))(kind, params)
-		front = None if desk is None or step.point is None else await desk.front_at(step.kind, step.point)
+		step = self._input_parser(key, self._device(params, target, self._ax.app))(kind, params)
+		front = None if desk is None or step.point is None else await desk.ready_at(step.kind, step.point)
 		result = await self._act(params, target, step.run)
 		return result if front is None else {**result, "front": front}
 
 	def _desk(self, params: Mapping[str, Any]) -> Any:
-		"""How input reaches the macOS host in localhost mode: which app it brings to the front; None for a sandbox."""
+		"""What comes before input on the macOS host in localhost mode (see host_input); None for a sandbox."""
 		if params.get("target_kind") != "localhost":
 			return None
-		return host_input.HostInput(self._ax, self._clock, background=params.get("background") is True)
+		return host_input.HostInput(self._ax, self._clock, background=_in_background(params))
 
-	def _device(self, kind: Any, target: Any) -> Any:
-		"""A target's input; on the host, presses wait until the pointer reads where they go."""
-		return input_actions.Device(target, self._where if kind == "localhost" else None)
+	def _device(self, params: Mapping[str, Any], target: Any, app: str | None) -> Any:
+		"""A target's input: on the host in the background, to windows through SkyLight, scoped to the app the request
+		acts in (see host_background); on the host in front, presses that wait until the pointer reads where they go;
+		a sandbox's as it comes."""
+		if params.get("target_kind") != "localhost":
+			return input_actions.Device(target)
+		if _in_background(params):
+			return self._background.device(app)
+		return input_actions.Device(target, self._where)
 
 	def _input_parser(self, key: str, device: Any) -> Callable[[str, Mapping[str, Any]], Any]:
 		"""Parse input requests for a target into batch input steps, mapping their pixels through its latest screenshot."""
@@ -590,6 +597,8 @@ class Daemon:
 			_emit({"id": request_id, "error": {"code": -32001, "message": str(error)}})
 		except ax_api.AxUnavailableError as error:
 			_emit({"id": request_id, "error": {"code": -32004, "message": str(error)}})
+		except (host_input.BackgroundRefusal, skylight.SkylightUnavailableError) as error:
+			_emit({"id": request_id, "error": {"code": -32005, "message": str(error)}})
 		except ValueError as error:
 			_emit({"id": request_id, "error": {"code": -32602, "message": str(error)}})
 		except Exception as error:  # noqa: BLE001
@@ -603,6 +612,11 @@ class Daemon:
 					},
 				}
 			)
+
+
+def _in_background(params: Mapping[str, Any]) -> bool:
+	"""Whether host input leaves the front app and the pointer to the user: unless the request turns it off."""
+	return params.get("background") is not False
 
 
 def main() -> None:

@@ -80,7 +80,7 @@ class LaggingHost:
 		self.send(x, y)
 		events.append(["up", *self.at])
 
-localhost = {"target_kind": "localhost"}
+localhost = {"target_kind": "localhost", "background": False}
 `;
 
 describe("python daemon pointer actions", () => {

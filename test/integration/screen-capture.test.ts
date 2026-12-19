@@ -66,7 +66,7 @@ class TestDaemon(daemon.Daemon):
 	async def _resolve_target(self, params):
 		return FakeHost()
 
-localhost = {"target_kind": "localhost"}
+localhost = {"target_kind": "localhost", "background": False}
 `;
 
 const DISPLAYS: Record<string, readonly [number, number, number, number]> = {

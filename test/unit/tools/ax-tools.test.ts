@@ -24,7 +24,14 @@ describe("cua_ui_tree", () => {
 		expect(calls).toEqual([
 			{
 				method: "ui_tree",
-				params: { target_kind: "localhost", app: "BenchLab", query: "ok", since: 3, max_nodes: 500 },
+				params: {
+					target_kind: "localhost",
+					background: false,
+					app: "BenchLab",
+					query: "ok",
+					since: 3,
+					max_nodes: 500,
+				},
 			},
 		]);
 		expect(result.content).toEqual([{ type: "text", text: TREE.text }]);
@@ -57,6 +64,7 @@ describe("cua_batch", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
+					background: false,
 					app: "BenchLab",
 					screenshot: true,
 					on_dialog: { press: ["Save"] },
@@ -187,6 +195,7 @@ describe("cua_batch", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
+					background: false,
 					app: "BenchLab",
 					steps: [
 						{ do: "click", x: 1, y: 2, button: "left", clicks: 1, modifiers: ["cmd"] },
@@ -371,6 +380,7 @@ describe("cua_ax_act", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
+					background: false,
 					steps: [{ do: "ax_act", id: "e4", action: "set_value", value: "High" }],
 					screenshot: false,
 				},

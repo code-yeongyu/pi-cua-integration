@@ -1,7 +1,7 @@
 """Run a batch's parsed steps in one daemon request: input, accessibility actions, waits and checks, in order.
 
-On the macOS host a step first brings its app to the front (see host_input), and after a step that acts on the app
-the batch handles a dialog that came up (see batch_dialogs). The batch stops at the first step that fails, whose
+On the macOS host a step first gets ready (see host_input: in front, its app comes to the front), and after a step that
+acts on the app the batch handles a dialog that came up (see batch_dialogs). The batch stops at the first step that fails, whose
 check misses, or before a step when a dialog it did not plan for is left open, then observes the end once: the
 accessibility tree's changes since the latest tree once it holds still, a settled screenshot, or both. When the end
 is a sheet or dialog, the tree lists all of it instead of its changes.
@@ -18,7 +18,8 @@ from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
 from .ax_session import AxSession, Snapshot
 from .batch_dialogs import Dialog, Watch
 from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen, named, planned
-from .host_input import HostInput
+from .host_input import BackgroundRefusal, HostInput
+from .skylight import SkylightUnavailableError
 from .input_actions import Kind, assert_never
 from .screen_geometry import Geometry
 
@@ -96,7 +97,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 					assert_never(unreachable)
 		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - a failed step ends the batch and is reported in its log
 			entry.pop("detail", None)
-			missed = isinstance(error, (StepFailed, list_reorder.OrderMissed))
+			missed = isinstance(error, (StepFailed, list_reorder.OrderMissed, BackgroundRefusal, SkylightUnavailableError))
 			entry.update(ok=False, error=str(error) if missed else f"{type(error).__name__}: {error}")
 		entry["ms"] = round((host.clock.now() - started) * 1000)
 		log.append(entry)
@@ -136,9 +137,9 @@ async def _front(host: Host, step: Step) -> str | None:
 		return None
 	match step:
 		case Input(kind=kind, point=point):
-			return None if point is None else await host.desk.front_at(kind, point)
+			return None if point is None else await host.desk.ready_at(kind, point)
 		case AxAct() | Reorder():
-			return await host.desk.front_app(host.app)
+			return await host.desk.ready_app(host.app)
 		case WaitFor() | WaitScreen() | Expect():
 			return None
 		case unreachable:

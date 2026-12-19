@@ -1,9 +1,10 @@
 /**
- * Python that loads the daemon with a fake accessibility API, a fake host and a fake clock, so nothing reaches the
- * real desktop or reads the real pointer, and no wait takes real time. The latest screenshot covers 2560x1662
- * points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2). As in AppKit, a sheet attached to
- * the window is the app's focused window while it is open; BenchLab (pid 42) is in front unless a test says otherwise,
- * and its window (number 7001) covers the screen, under the windows of `above`.
+ * Python that loads the daemon with a fake accessibility API, a fake host, a fake SkyLight and a fake clock, so nothing
+ * reaches the real desktop or reads the real pointer, and no wait takes real time. The latest screenshot covers
+ * 2560x1662 points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2). As in AppKit, a sheet
+ * attached to the window is the app's focused window while it is open; BenchLab (pid 42) is in front unless a test
+ * says otherwise, and its window (number 7001) covers the screen, under the windows of `above`. A SkyLight event names
+ * its window and its points inside that window.
  */
 export const AX_FAKES = `
 import asyncio
@@ -122,6 +123,29 @@ class FakeHost:
 	async def keypress(self, keys):
 		events.append(["key", keys])
 
+def inside(window, at):
+	return [at[0] - window.frame[0], at[1] - window.frame[1]]
+
+class FakeSky:
+	def click(self, window, at, button, count, flags):
+		events.append(["sky click", window.number, inside(window, at), button, count, flags])
+
+	def drag(self, window, path, flags):
+		events.append(["sky drag", window.number, inside(window, path[0]), inside(window, path[1])])
+
+	def scroll(self, window, at, delta):
+		events.append(["sky scroll", window.number, inside(window, at), list(delta)])
+
+	def key(self, pid, code, down, flags):
+		events.append(["sky key", pid, code, down, flags])
+
+	def text(self, pid, text, gap_s):
+		events.append(["sky text", pid, text])
+
+	def prime(self, pid, number, full):
+		events.append(["sky prime", pid, number, full])
+		return True
+
 class FakeClock:
 	def __init__(self):
 		self.t = 0.0
@@ -143,11 +167,12 @@ def screen(changed=()):
 		cells[cell] = 200
 	return bytes(cells)
 
-def host_daemon(ax, screens=(), host=None):
+def host_daemon(ax, screens=(), host=None, sky=None):
 	class TestDaemon(daemon.Daemon):
 		def __init__(self):
 			super().__init__()
 			self._ax = daemon.ax_session.AxSession(lambda: ax)
+			self._background = daemon.host_background.BackgroundDesk(self._ax, lambda: sky or FakeSky(), lambda seconds: None)
 			self._clock = FakeClock()
 			self._screens.remember("localhost:", frame("seen"))
 			self.host = host or FakeHost()
@@ -191,7 +216,7 @@ apply.on_press = lambda: group.children.append(saved)
 window = El("AXWindow", group, AXTitle="Settings", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
 ax = FakeAx(window, focus=field)
 test_daemon = host_daemon(ax)
-localhost = {"target_kind": "localhost"}
+localhost = {"target_kind": "localhost", "background": False}
 `;
 
 /**
@@ -259,6 +284,14 @@ class ListHost(FakeHost):
 		events.append(["up", x, y])
 		self.tasks.drop(self.pressed, (x, y))
 
+class ListSky(FakeSky):
+	def __init__(self, tasks):
+		self.tasks = tasks
+
+	def drag(self, window, path, flags):
+		super().drag(window, path, flags)
+		self.tasks.drop(*path)
+
 tasks = FakeList(["Send invites", "Print slides", "Update roster", "Order lunch", "Test projector"])
 status = El("AXStaticText", AXDescription="Status", AXValue="", AXPosition=(180.0, 405.0), AXSize=(200.0, 20.0))
 done = El("AXButton", AXTitle="Done", AXPosition=(60.0, 400.0), AXSize=(100.0, 30.0),
@@ -266,6 +299,6 @@ done = El("AXButton", AXTitle="Done", AXPosition=(60.0, 400.0), AXSize=(100.0, 3
 scroll = El("AXScrollArea", tasks.table, AXPosition=(60.0, 200.0), AXSize=(420.0, 250.0))
 window = El("AXWindow", scroll, done, status, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
 ax = FakeAx(window, focus=tasks.table)
-test_daemon = host_daemon(ax, host=ListHost(tasks))
-localhost = {"target_kind": "localhost"}
+test_daemon = host_daemon(ax, host=ListHost(tasks), sky=ListSky(tasks))
+localhost = {"target_kind": "localhost", "background": False}
 `;
