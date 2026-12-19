@@ -43,10 +43,11 @@ class HostInput:
 		api = self._api()
 		if api is None:
 			return None
-		window = await self._run(api, lambda host: host.window_at(*point))
+		windows = await self._run(api, lambda host: host.windows_at(*point))
 		# Menus, the menu bar, the Dock and panels sit above layer 0 and take a click without their app in front.
-		if window is None or window.layer != 0:
+		if not windows or windows[0].layer != 0:
 			return None
+		window = windows[0]
 		return await self._front(api, window.pid, window.owner, window.frame)
 
 	async def front_app(self, app: str | None) -> str | None:
