@@ -65,7 +65,7 @@ const DESCRIPTION = `Run up to 32 steps in one call, in order; it stops at the f
 set e6 9; pick e8 Medium; press e2   (ids from cua_ui_tree; set: a field's text, the pop-up item, on/off, a number)
 focus e4; menu e5; select e30   (keyboard focus, context menu, select a table row)
 press button "Done"; set "Email" a@b.co   (a name in quotes, optionally after a role)
-wait "Saved"; wait e9 gone; wait e3 = Done; wait sheet 5s; wait screen; wait 1s   (default 3s, at most 15s; a time alone just waits)
+wait "Saved"; wait e9 gone; wait e3 = Done; wait sheet 5s; wait screen; wait 1s   (default 3s, at most 15s; name what you wait for: a time alone only waits until the screen settles)
 expect e3 = Ada; expect "Error" gone
 reorder e2 Print slides, Test projector   (drags the list's rows into this order)
 click 120,340; click 120,340 right x2 cmd; move 50,50 1.5s; drag 10,10 200,200; scroll 400,300 -5   (pixels of the latest screenshot; a move's time rests the pointer there, as a tooltip needs)

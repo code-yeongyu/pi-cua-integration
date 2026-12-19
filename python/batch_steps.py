@@ -63,9 +63,11 @@ class Expect:
 
 @dataclass(frozen=True, slots=True)
 class Pause:
-	"""Wait a set time, as for a tooltip to show after a move."""
+	"""Wait at most ms for the screen to change after the last action and hold still, never failing; with rest, hold
+	still all of ms, as a tooltip needs after a move."""
 
 	ms: int
+	rest: bool = False
 
 
 def named(selector: ax_tree.Selector, element_id: str | None) -> str:
@@ -180,7 +182,7 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 				selector, element_id = _check(raw)
 				return Expect(selector, raw.get("gone") is True, element_id)
 			case "pause":
-				return Pause(_milliseconds(raw, "ms"))
+				return Pause(_milliseconds(raw, "ms"), raw.get("rest") is True)
 			case _:
 				raise ValueError(f"unknown step {kind!r}.")
 	except (ValueError, TypeError) as error:

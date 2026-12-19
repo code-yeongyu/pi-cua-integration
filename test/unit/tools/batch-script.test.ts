@@ -84,13 +84,13 @@ describe("cua_batch scripts", () => {
 		});
 	});
 
-	it("#given a move with a time after its point #when the script is parsed #then the pointer moves there and the batch waits that long before the next step", () => {
+	it("#given a move with a time after its point #when the script is parsed #then the pointer moves there and rests that long before the next step", () => {
 		// when
 		const parsed = parseScript("move 125,140 1.5s; shot");
 		// then
 		expect(parsed.steps).toEqual([
 			{ do: "move", x: 125, y: 140 },
-			{ do: "pause", ms: 1500 },
+			{ do: "pause", ms: 1500, rest: true },
 		]);
 	});
 

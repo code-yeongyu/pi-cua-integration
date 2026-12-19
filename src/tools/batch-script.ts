@@ -203,7 +203,9 @@ function duration(scan: Scanner): number | undefined {
 function move(scan: Scanner): Line {
 	const step: BatchStep = { do: "move", ...scan.point("move") };
 	const ms = duration(scan);
-	return scan.end(ms === undefined ? { kind: "step", step } : { kind: "steps", steps: [step, { do: "pause", ms }] });
+	return scan.end(
+		ms === undefined ? { kind: "step", step } : { kind: "steps", steps: [step, { do: "pause", ms, rest: true }] },
+	);
 }
 
 function click(scan: Scanner): BatchStep {

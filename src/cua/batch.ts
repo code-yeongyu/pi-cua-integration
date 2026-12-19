@@ -58,7 +58,7 @@ export type BatchStep =
 			readonly timeoutMs?: number | undefined;
 	  })
 	| (ElementCheck & { readonly do: "expect" })
-	| { readonly do: "pause"; readonly ms: number };
+	| { readonly do: "pause"; readonly ms: number; readonly rest?: boolean | undefined };
 
 /** How a batch answers a sheet or alert its steps did not plan for: the button to press, or several to try in order. */
 export interface OnDialog {
@@ -125,7 +125,7 @@ export function encodeStep(step: BatchStep): Record<string, unknown> {
 		case "expect":
 			return { do: step.do, id: step.id, name: step.name, role: step.role, value: step.value, gone: step.gone };
 		case "pause":
-			return { do: step.do, ms: step.ms };
+			return { do: step.do, ms: step.ms, rest: step.rest };
 		default:
 			return unreachable(step);
 	}

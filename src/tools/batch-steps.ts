@@ -138,8 +138,12 @@ export const BatchStepParam = Type.Union([
 			ms: Type.Integer({
 				minimum: 0,
 				maximum: 15_000,
-				description: "Milliseconds to wait, as for a tooltip to show after a move.",
+				description:
+					"At most this many milliseconds: the wait ends once the screen changed after the last action and holds still.",
 			}),
+			rest: Type.Optional(
+				Type.Boolean({ description: "Hold still all of ms instead, as a tooltip needs after a move." }),
+			),
 		},
 		strict,
 	),
@@ -178,7 +182,7 @@ export function describeStep(step: BatchStep): string {
 		case "expect":
 			return `expect ${step.gone === true ? "no " : ""}${describeElement(step)}`;
 		case "pause":
-			return `wait ${step.ms} ms`;
+			return step.rest === true ? `rest ${step.ms} ms` : `wait at most ${step.ms} ms for the screen`;
 		default:
 			return unreachable(step);
 	}

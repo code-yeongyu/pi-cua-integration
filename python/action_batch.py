@@ -108,8 +108,11 @@ async def run(plan: Plan, host: Host) -> Outcome:
 					entry["detail"] = f"the screen changed ({waited.outcome})"
 				case Expect():
 					entry["detail"] = await _expect(host, step)
-				case Pause(ms=ms):
+				case Pause(ms=ms, rest=True):
 					await host.clock.sleep(ms / 1000)
+				case Pause(ms=ms):
+					waited = await _pause(host, base, ms)
+					entry["detail"] = f"waited {round(waited.elapsed_ms)} ms for the screen ({waited.outcome})"
 				case unreachable:
 					assert_never(unreachable)
 		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - a failed step ends the batch and is reported in its log
@@ -134,7 +137,7 @@ async def run(plan: Plan, host: Host) -> Outcome:
 	failed = not log[-1]["ok"]
 	outcome = Outcome(log, None, None, {}, None if watch is None else watch.open)
 	if plan.screenshot:
-		ended_waiting = not failed and isinstance(plan.steps[len(log) - 1], WaitScreen)
+		ended_waiting = not failed and _waits_for_screen(plan.steps[len(log) - 1])
 		outcome = await _observe_screen(outcome, host, None if failed else base, waited if ended_waiting else None)
 	if plan.tree or (watch is not None and watch.open is not None):
 		outcome = await _observe_tree(outcome, host, plan, start, settle=not (failed or plan.screenshot))
@@ -187,9 +190,14 @@ async def _look_before(plan: Plan, index: int, host: Host, *, steady: bool) -> L
 	for later in plan.steps[index + 1 :]:
 		if isinstance(later, ACTIONS):
 			return None
-		if isinstance(later, WaitScreen):
+		if _waits_for_screen(later):
 			return await _look(host, steady=steady)
 	return await _look(host, steady=steady) if plan.screenshot else None
+
+
+def _waits_for_screen(step: Step) -> bool:
+	"""Whether a step waits for the screen to settle after the last action: a screen wait, or a pause without rest."""
+	return isinstance(step, WaitScreen) or (isinstance(step, Pause) and not step.rest)
 
 
 async def _look(host: Host, *, steady: bool) -> Look:
@@ -233,6 +241,13 @@ async def _wait_screen(host: Host, step: WaitScreen, base: Look | None) -> Settl
 	if settled.outcome == "unchanged":
 		raise StepFailed(f"The screen did not change within {step.timeout_ms} ms.")
 	return settled
+
+
+async def _pause(host: Host, base: Look | None, ms: int) -> Settled:
+	"""Wait at most ms for the screen to change after the last action and hold still; a screen that stays the same
+	takes all of it, and neither fails the step."""
+	start = base if base is not None else await host.look()
+	return await screen_settle.settle(host.look, start, host.clock, ms)
 
 
 async def _expect(host: Host, step: Expect) -> str:

@@ -535,7 +535,7 @@ print(json.dumps([[step["ok"] for step in result["steps"]], base64.b64decode(sho
 		expect(result).toEqual([[true, true], "look 4", "settled"]);
 	});
 
-	it("#given a hover followed by a 1.5 s pause #when the batch runs #then the screenshot settles only after the pause, against the look taken before the hover", async () => {
+	it("#given a hover followed by a 1.5 s rest #when the batch runs #then the screenshot settles only after the rest, against the look taken before the hover", async () => {
 		// given
 		const source = `${AX_FAKES}
 class HoverHost(FakeHost):
@@ -559,7 +559,7 @@ def timed_looker(key, target, kind):
 test_daemon._looker = timed_looker
 result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
 	{"do": "move", "x": 10, "y": 20},
-	{"do": "pause", "ms": 1500},
+	{"do": "pause", "ms": 1500, "rest": True},
 ]}))
 `;
 		// when
@@ -569,6 +569,40 @@ print(json.dumps([events, [step["ok"] for step in result["steps"]], looked, resu
 		// then
 		expect(result).toEqual([[["move", 21, 41]], [true, true], [0, 1540, 1600], "settled"]);
 	});
+
+	it.each([
+		{
+			case: "a click whose change settles at once",
+			screens: "[screen(), changed, changed]",
+			waited: [100, 100],
+			settle: "settled",
+		},
+		{ case: "a click that changes nothing", screens: "[screen()]", waited: [900, 1000], settle: "unchanged" },
+	])(
+		"#given $case and then a bare 1 s wait #when the batch runs #then the wait ends once the screen settles, takes all of its second only when nothing changes, and never fails",
+		async ({ screens, waited, settle }) => {
+			// given
+			const source = `${AX_FAKES}
+import base64
+changed = screen((5, 6))
+test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=${screens})
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+	{"do": "click", "x": 10, "y": 20},
+	{"do": "pause", "ms": 1000},
+]}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+pause = result["steps"][1]
+print(json.dumps([pause["ok"], pause["ms"], result["screenshot"]["settle"]]))
+`);
+			// then
+			const [ok, ms, end] = result as [boolean, number, string];
+			expect([ok, end]).toEqual([true, settle]);
+			expect(ms).toBeGreaterThanOrEqual(waited[0] ?? 0);
+			expect(ms).toBeLessThanOrEqual(waited[1] ?? 0);
+		},
+	);
 
 	it("#given a press that raises a permission sheet and a pause after it #when the step after the pause presses a button of the sheet #then the sheet counts as planned for and the press goes to it", async () => {
 		// given

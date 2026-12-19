@@ -91,7 +91,7 @@ cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"
 | `reorder e2 Print slides, Send invites` | Drag a list's rows into this order (below) |
 | `wait "Saved"`, `wait e9 gone`, `wait e3 = Done`, `wait sheet 5s` | Wait for an element, for it to go, for a value (default 3s, at most 15s) |
 | `wait screen` | Wait for the screen to change after the last action |
-| `wait 1s`, `wait 500ms` | Wait that long (at most 15s) |
+| `wait 1s`, `wait 500ms` | Wait at most that long for the screen to settle; name what you wait for instead when you can (`wait "Saved"`) |
 | `expect e3 = Ada`, `expect "Error" gone` | Check what an element shows (a field's value; a row's, button's or text's name), or that nothing matches |
 | `click 120,340`, `click 120,340 right x2 cmd` | Pixel steps in the latest screenshot; a click may add `right` or `middle`, `x2` or `x3`, and keys to hold |
 | `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` | Hover, drag, scroll (`dy`, negative is down, or `dx,dy`) |
