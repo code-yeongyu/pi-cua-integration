@@ -136,25 +136,6 @@ asyncio.run(main())
 		]);
 	});
 
-	it("#given a hover asked for by cua_move or a batch move step #when it runs #then it is refused, saying a hover needs the user's own pointer, and nothing is sent", async () => {
-		// given
-		const source = `${BEHIND}
-moved = run(test_daemon.handle_move({**background, "x": 60, "y": 40}))
-batch = run(test_daemon.handle_batch({**background, "steps": [{"do": "move", "x": 60, "y": 40}]}))
-`;
-		// when
-		const result = await runPythonSnippet(`${source}
-print(json.dumps({"moved": [moved.get("raised"), moved.get("message")], "step": batch["steps"][0], "events": events}))
-`);
-		// then
-		const refused = expect.stringContaining("a hover needs the user's own pointer");
-		expect(result).toEqual({
-			moved: ["BackgroundRefusal", refused],
-			step: expect.objectContaining({ ok: false, error: refused }),
-			events: [],
-		});
-	});
-
 	it.each([
 		{
 			case: "the Name field",

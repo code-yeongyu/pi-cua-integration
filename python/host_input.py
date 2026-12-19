@@ -1,8 +1,8 @@
 """Input on the macOS host: what happens before it, in the background (the default) and in front.
 
 In the background (localhost.background) the user keeps the front app and the pointer: input goes to windows through
-SkyLight without activating anything (see host_background), and a hover is refused, since apps show hover effects only
-where the user's own pointer is. In front, input arrives the way a person's does: a click on a window that is not in
+SkyLight without activating anything, and a hover borrows the pointer only for its request (see host_background). In
+front, input arrives the way a person's does: a click on a window that is not in
 front only brings it to the front, an app that is not in front shows no tooltips, and its pop-up menus do not take a
 choice reliably. So a click, hover or drag first activates the app whose window is under the pointer, and an
 accessibility action the app whose window it acts in, at most once per app in a request. That a press lands where the
@@ -24,11 +24,6 @@ from .screen_settle import Clock
 ACTIVATES: Final[frozenset[Kind]] = frozenset({"click", "move", "drag"})
 FRONT_WAIT_S: Final = 1.0
 FRONT_POLL_S: Final = 0.02
-HOVER_REFUSED: Final = (
-	"Nothing was sent: a hover needs the user's own pointer, since apps show hover effects and tooltips only where the"
-	+ " real pointer is, and localhost.background leaves it to the user. Act on the element by its cua_ui_tree id"
-	+ " instead, or set localhost.background to false to let input take the pointer and the front app."
-)
 
 T = TypeVar("T")
 
@@ -48,13 +43,9 @@ class HostInput:
 		self._apps: set[str] = set()
 
 	async def ready_at(self, kind: Kind, point: Point) -> str | None:
-		"""Before input at a point: in the background refuse a hover; in front activate the app whose window is under
-		the point before a click, hover or drag. A note when an app was brought to the front."""
-		if self._background:
-			if kind == "move":
-				raise BackgroundRefusal(HOVER_REFUSED)
-			return None
-		if kind not in ACTIVATES:
+		"""Before input at a point: in front activate the app whose window is under the point before a click, hover or
+		drag; in the background nothing happens first. A note when an app was brought to the front."""
+		if self._background or kind not in ACTIVATES:
 			return None
 		api = self._api()
 		if api is None:

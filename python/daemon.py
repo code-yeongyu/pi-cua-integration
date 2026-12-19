@@ -26,7 +26,7 @@ import traceback
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from types import ModuleType
-from typing import Any
+from typing import Any, TypeVar
 
 
 def _import_siblings(*names: str) -> tuple[ModuleType, ...]:
@@ -48,6 +48,7 @@ input_actions, screen_capture, screen_settle, screen_sources, skylight = _import
 )
 
 DAEMON_VERSION = "0.2.0"
+T = TypeVar("T")
 
 
 def _emit(event: dict[str, Any]) -> None:
@@ -368,6 +369,15 @@ class Daemon:
 			await self._ax_geometry(target)
 		return {"ok": True}
 
+	async def _lending(self, run: Callable[[], Awaitable[T]]) -> tuple[T, str | None]:
+		"""Run what may hover, then give back the pointer a hover borrowed, once its screenshot is taken (see
+		pointer_loan): the result, and why the pointer went back early if it did."""
+		try:
+			result = await run()
+		finally:
+			ended = await asyncio.to_thread(self._background.loan.give_back)
+		return result, ended
+
 	async def handle_batch(self, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
 		kind = params.get("target_kind")
@@ -386,7 +396,7 @@ class Daemon:
 			device=device,
 			desk=desk,
 		)
-		outcome = await action_batch.run(plan, host)
+		outcome, ended = await self._lending(lambda: action_batch.run(plan, host))
 		result: dict[str, Any] = {"steps": outcome.log, **outcome.errors}
 		if outcome.tree is not None:
 			result["tree"] = outcome.tree
@@ -394,7 +404,7 @@ class Daemon:
 			result["screenshot"] = self._shown(key, outcome.screen)
 		if outcome.dialog is not None:
 			result.update(dialog=outcome.dialog.describe(), dialog_answers=list(outcome.dialog.answers()))
-		return result
+		return _after_loan(result, ended)
 
 	async def _input(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
 		target = await self._resolve_target(params)
@@ -402,7 +412,8 @@ class Daemon:
 		desk = self._desk(params)
 		step = self._input_parser(key, self._device(params, target, self._ax.app))(kind, params)
 		front = None if desk is None or step.point is None else await desk.ready_at(step.kind, step.point)
-		result = await self._act(params, target, step.run)
+		result, ended = await self._lending(lambda: self._act(params, target, step.run))
+		result = _after_loan(result, ended)
 		return result if front is None else {**result, "front": front}
 
 	def _desk(self, params: Mapping[str, Any]) -> Any:
@@ -612,6 +623,14 @@ class Daemon:
 					},
 				}
 			)
+
+
+def _after_loan(result: dict[str, Any], ended: str | None) -> dict[str, Any]:
+	"""A screenshot from a request whose hover gave the pointer back early may not show what the hover showed, so why it
+	went back replaces it."""
+	if ended is None or "screenshot" not in result:
+		return result
+	return {**{key: value for key, value in result.items() if key != "screenshot"}, "screenshot_error": ended}
 
 
 def _in_background(params: Mapping[str, Any]) -> bool:

@@ -89,7 +89,7 @@ export const LocalhostConfigSchema = Type.Object(
 		background: Type.Optional(
 			Type.Boolean({
 				description:
-					"Default true: the agent works while you keep using the Mac. On a macOS host no input brings an app to the front or moves the pointer: clicks, drags, scrolls and keys go to app windows in the background, a hover is refused, and nothing goes to the app in front. When false, a click, hover, drag or accessibility action first activates the app it goes to, and input moves the real pointer.",
+					"Default true: the agent works while you keep using the Mac. On a macOS host no input brings an app to the front: clicks, drags, scrolls and keys go to app windows in the background without the pointer, a hover borrows the pointer for a moment and puts it back, and nothing goes to the app in front. When false, a click, hover, drag or accessibility action first activates the app it goes to, and input moves the real pointer.",
 			}),
 		),
 		observeOnStart: Type.Optional(

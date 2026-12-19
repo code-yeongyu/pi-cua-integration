@@ -185,8 +185,12 @@ async def click(device: Device, request: Click) -> None:
 
 
 async def move(device: Device, point: Point) -> None:
-	"""Move the pointer without pressing a button, so hover effects show."""
+	"""Move the pointer without pressing a button, so hover effects show; a target that lends the pointer only to a
+	hover (the host in the background) hovers there instead."""
 	mouse = _mouse(device.target)
+	if hasattr(mouse, "hover"):
+		await _maybe_await(mouse.hover(*point))
+		return
 	if not hasattr(mouse, "move"):
 		raise TargetInputError(".mouse.move method")
 	await _maybe_await(mouse.move(*point))

@@ -55,7 +55,7 @@ const localhostConfig = {
 			type: "boolean",
 			default: true,
 			description:
-				"Leave the front app and the pointer to the user: on a macOS host input goes to app windows in the background, a hover is refused and nothing goes to the app in front. False lets input bring its app to the front and move the pointer.",
+				"Leave the front app and the pointer to the user: on a macOS host input goes to app windows in the background, a hover borrows the pointer for a moment and puts it back, and nothing goes to the app in front. False lets input bring its app to the front and move the pointer.",
 		},
 		observeOnStart: {
 			type: "boolean",
