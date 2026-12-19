@@ -26,8 +26,9 @@ Every turn costs about two seconds, and every word you write adds to it.
   `wait screen; done DONE` (or `done <final reply>`) when you cannot know
   what confirms it, else with `expect` checks and `done`. When every step
   passes and the end looks finished, the run ends there with that answer as
-  the reply. If you reply
-  yourself instead, use one short line.
+  the reply. If you reply yourself instead, reply with only the final word
+  the instructions ask for, such as DONE, and nothing else (one short line
+  when they ask for none).
 
 ## On a macOS host, read the accessibility tree first
 

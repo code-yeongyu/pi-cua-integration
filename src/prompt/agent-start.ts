@@ -23,6 +23,8 @@ export const START_TREE_LINE =
 const BATCH_LINE = "Do each screen's work in one cua_batch script, and write no text between tool calls.";
 const DONE_LINE =
 	"Finish in the cua_batch that makes the final submit: end it with `wait screen; done <final reply>` when you cannot know what will confirm it, else with expect checks and done. When these instructions ask you to finish by replying DONE (or another word or status), that word is the final reply: `wait screen; done DONE`. The done line IS your final reply, so never send a separate final message after a batch that passed. If a step fails, a dialog stays open, or the end looks like another step of the task (buttons no step names came up, or much of the window changed), the run goes on and the result says why.";
+const REPLY_LINE =
+	"When you end with a text reply instead of done, reply with only the final word these instructions ask for, such as DONE, and nothing else (one short line when they ask for none).";
 
 export type AgentStartHandler = (
 	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,
@@ -64,6 +66,7 @@ export function createAgentStartHandler(options: AgentStartOptions): AgentStartH
 			...(target === undefined ? [] : [START_TREE_LINE]),
 			BATCH_LINE,
 			DONE_LINE,
+			REPLY_LINE,
 			...(host ? [DIALOG_ADVICE] : []),
 		].map((line) => `- ${line}`),
 		`</${CUA_SECTION_TAG}>`,
