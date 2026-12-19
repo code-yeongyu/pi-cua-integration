@@ -35,7 +35,7 @@ export function createKeyTool(manager: SandboxManager, client: CuaClient, guard:
 		name: "cua_key",
 		label: "Cua: key press",
 		description:
-			"Press one or more key chords on the current Cua target. Returns a screenshot once the screen settles unless screenshot is false.",
+			"Press one or more key chords on the current Cua target; on a macOS host in the background (localhost.background), in the app input last went to, once its window is proven key. Returns a screenshot once the screen settles unless screenshot is false.",
 		parameters: KeyParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

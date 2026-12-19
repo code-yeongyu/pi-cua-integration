@@ -22,7 +22,7 @@ export function createTypeTool(manager: SandboxManager, client: CuaClient, guard
 		name: "cua_type",
 		label: "Cua: type text",
 		description:
-			"Type a string into the active surface of the current Cua target. Returns a screenshot once the screen settles unless screenshot is false.",
+			"Type a string into the active surface of the current Cua target; on a macOS host in the background (localhost.background), into the focused field of the app input last went to. Returns a screenshot once the screen settles unless screenshot is false.",
 		parameters: TypeParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

@@ -68,7 +68,7 @@ describe("cua pointer requests", () => {
 			params: { x: 640, y: 12, screenshot: false },
 			call: {
 				method: "move",
-				params: { target_kind: "localhost", background: false, x: 640, y: 12, screenshot: false },
+				params: { target_kind: "localhost", background: true, x: 640, y: 12, screenshot: false },
 			},
 		},
 		{
@@ -78,7 +78,7 @@ describe("cua pointer requests", () => {
 				method: "drag",
 				params: {
 					target_kind: "localhost",
-					background: false,
+					background: true,
 					from_x: 100,
 					from_y: 200,
 					to_x: 100,
@@ -94,7 +94,7 @@ describe("cua pointer requests", () => {
 				method: "click",
 				params: {
 					target_kind: "localhost",
-					background: false,
+					background: true,
 					x: 5,
 					y: 6,
 					button: "left",
@@ -120,7 +120,7 @@ describe("cua pointer requests", () => {
 
 describe("cua input and the front app", () => {
 	it.each([
-		{ localhost: {}, background: false },
+		{ localhost: {}, background: true },
 		{ localhost: { background: true }, background: true },
 		{ localhost: { background: false }, background: false },
 	])(

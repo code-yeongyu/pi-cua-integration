@@ -26,7 +26,7 @@ describe("cua_ui_tree", () => {
 				method: "ui_tree",
 				params: {
 					target_kind: "localhost",
-					background: false,
+					background: true,
 					app: "BenchLab",
 					query: "ok",
 					since: 3,
@@ -64,7 +64,7 @@ describe("cua_batch", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
-					background: false,
+					background: true,
 					app: "BenchLab",
 					screenshot: true,
 					on_dialog: { press: ["Save"] },
@@ -195,7 +195,7 @@ describe("cua_batch", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
-					background: false,
+					background: true,
 					app: "BenchLab",
 					steps: [
 						{ do: "click", x: 1, y: 2, button: "left", clicks: 1, modifiers: ["cmd"] },
@@ -380,7 +380,7 @@ describe("cua_ax_act", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
-					background: false,
+					background: true,
 					steps: [{ do: "ax_act", id: "e4", action: "set_value", value: "High" }],
 					screenshot: false,
 				},

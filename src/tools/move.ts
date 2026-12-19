@@ -23,7 +23,7 @@ export function createMoveTool(manager: SandboxManager, client: CuaClient, guard
 		name: "cua_move",
 		label: "Cua: move pointer",
 		description:
-			"Move the pointer to (x, y) without clicking, to hover: reveal toolbars, tooltips or menus that open on hover. Returns a screenshot once the screen settles unless screenshot is false.",
+			"Move the pointer to (x, y) without clicking, to hover: reveal toolbars, tooltips or menus that open on hover. On a macOS host it is refused unless localhost.background is false, since a hover needs the user's own pointer. Returns a screenshot once the screen settles unless screenshot is false.",
 		parameters: MoveParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {
