@@ -11,7 +11,7 @@ export const UiTreeParams = Type.Object(
 		app: Type.Optional(
 			Type.String({
 				description:
-					"Read this app's window instead of the frontmost one (e.g. 'BenchLab'); the app comes to the front first unless localhost.background is set, so its window shows all it has. Later element actions and batch steps act in the same app.",
+					"Read this app's window instead of the frontmost one (e.g. 'BenchLab'); with localhost.background false the app comes to the front first, so its window shows all it has. Later element actions and batch steps, clicks and keys act in the same app.",
 			}),
 		),
 		query: Type.Optional(

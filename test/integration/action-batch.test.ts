@@ -215,13 +215,13 @@ print(json.dumps({"pressed": [event[1] for event in events], "answers": [len(ste
 		{
 			background: true,
 			events: [
-				["click", 21, 41],
+				["sky click", 7001, [21, 41], "left", 1, 0],
 				["perform", "Remember me", "AXPress"],
 			],
 			front: [null, null],
 		},
 	])(
-		"#given another app in front and background $background #when a batch clicks in BenchLab's window and presses one of its controls #then BenchLab comes to the front once, before the click, only when not in the background",
+		"#given another app in front and background $background #when a batch clicks in BenchLab's window and presses one of its controls #then BenchLab comes to the front once, before the click, only when not in the background, where the click goes to its window through SkyLight",
 		async ({ background, events, front }) => {
 			// given
 			const source = `${FORM}
@@ -343,7 +343,7 @@ result = run(test_daemon.handle_batch({**${target}, "steps": ${steps}}))
 		const source = `${AX_FAKES}
 import base64
 test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=[screen(), screen((1, 2, 3)), screen((1, 2, 3))])
-result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
 	{"do": "click", "x": 10, "y": 20},
 	{"do": "type", "text": "Ada"},
 ]}))
@@ -358,11 +358,29 @@ print(json.dumps([base64.b64decode(shot["data_b64"]).decode(), shot["settle"], "
 	});
 
 	it.each([
-		{ background: false, activated: [["activate", 42, null]], front: "Brought BenchLab to the front first." },
-		{ background: true, activated: [], front: null },
+		{
+			background: false,
+			activated: [["activate", 42, null]],
+			drags: [
+				["down", 260, 362],
+				["up", 260, 276],
+				["down", 260, 218],
+				["up", 260, 348],
+			],
+			front: "Brought BenchLab to the front first.",
+		},
+		{
+			background: true,
+			activated: [],
+			drags: [
+				["sky drag", 7001, [260, 362], [260, 276]],
+				["sky drag", 7001, [260, 218], [260, 348]],
+			],
+			front: null,
+		},
 	])(
-		"#given a list out of order in an app that is not in front and background $background #when a batch reorders it by its rows' names, presses Done and checks the status #then the app comes to the front first only when not in the background, two drags put the rows in order, and the tree shows the new order and the status",
-		async ({ background, activated, front }) => {
+		"#given a list out of order in an app that is not in front and background $background #when a batch reorders it by its rows' names, presses Done and checks the status #then the app comes to the front first only when not in the background, two drags (through SkyLight in the background) put the rows in order, and the tree shows the new order and the status",
+		async ({ background, activated, drags, front }) => {
 			// given
 			const source = `${TASKS}
 benchlab = {**localhost, "app": "BenchLab", "background": ${background ? "True" : "False"}}
@@ -387,14 +405,7 @@ print(json.dumps({
 			// then
 			const wanted = ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"];
 			expect(result).toEqual({
-				events: [
-					...activated,
-					["down", 260, 362],
-					["up", 260, 276],
-					["down", 260, 218],
-					["up", 260, 348],
-					["perform", "Done", "AXPress"],
-				],
+				events: [...activated, ...drags, ["perform", "Done", "AXPress"]],
 				steps: [
 					[true, `Reordered AXTable "Task list" in 2 drags; it reads ${wanted.join(", ")}.`, front],
 					[true, 'Pressed AXButton "Done".', null],
@@ -521,7 +532,7 @@ result = run(test_daemon.handle_batch({**localhost, "steps": [
 import base64
 changed = screen((5, 6))
 test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=[screen(), screen(), changed, changed])
-result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
 	{"do": "click", "x": 10, "y": 20},
 	{"do": "wait_for", "screen_change": True, "timeout_ms": 2000},
 ]}))
@@ -557,7 +568,7 @@ def timed_looker(key, target, kind):
 	return timed
 
 test_daemon._looker = timed_looker
-result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
 	{"do": "move", "x": 10, "y": 20},
 	{"do": "pause", "ms": 1500, "rest": True},
 ]}))
@@ -586,7 +597,7 @@ print(json.dumps([events, [step["ok"] for step in result["steps"]], looked, resu
 import base64
 changed = screen((5, 6))
 test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=${screens})
-result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
 	{"do": "click", "x": 10, "y": 20},
 	{"do": "pause", "ms": 1000},
 ]}))

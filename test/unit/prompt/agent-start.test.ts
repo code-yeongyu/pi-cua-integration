@@ -60,7 +60,7 @@ function followsSystemPrompt(systemPrompt: string | undefined): boolean {
 
 describe("before_agent_start", () => {
 	it.each([
-		{ background: false, target: { target_kind: "localhost" } },
+		{ background: false, target: { target_kind: "localhost", background: false } },
 		{ background: true, target: { target_kind: "localhost", background: true } },
 	])(
 		"#given localhost mode on macOS with background $background #when a run starts #then the tree of the app the prompt names, read in at most 400 ms under that front-app rule, follows the prompt",
@@ -250,6 +250,8 @@ describe("warmStartTree", () => {
 		const warmed = warmStartTree(createCuaClient(daemon), { kind: "localhost", background: false });
 		// then
 		await expect(warmed).resolves.toBeUndefined();
-		expect(calls).toEqual([{ method: "warm", params: { target_kind: "localhost" }, timeoutMs: expect.any(Number) }]);
+		expect(calls).toEqual([
+			{ method: "warm", params: { target_kind: "localhost", background: false }, timeoutMs: expect.any(Number) },
+		]);
 	});
 });

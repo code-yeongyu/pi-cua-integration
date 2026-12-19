@@ -30,7 +30,7 @@ Lowest risk. Actions happen inside a Docker container or VM. The container's net
 Actions run in cua.ai's infrastructure. Data passing through the cloud sandbox is subject to Cua's privacy policy. **Do not paste production secrets into a cloud sandbox.**
 
 ### `localhost`
-Highest risk. The agent can read clipboard, take screenshots of any window, type into any focused app, and run shell commands as your user. On macOS it can also read the controls and text of any app's window through accessibility (`cua_ui_tree`) and press or set them (`cua_ax_act`, `cua_batch`), including windows that are not in front. Before input, and before reading a named app's tree, it brings that app to the front, unless `localhost.background` is set. Use only for trusted automations.
+Highest risk. The agent can read clipboard, take screenshots of any window, type into any focused app, and run shell commands as your user. On macOS it can also read the controls and text of any app's window through accessibility (`cua_ui_tree`) and press or set them (`cua_ax_act`, `cua_batch`), including windows that are not in front. By default (`localhost.background`) its input goes to app windows in the background through WindowServer's private SkyLight interface: it brings no app to the front, moves the real pointer only for a hover and puts it back, and refuses input aimed at the app in front. With `localhost.background` false it brings an app to the front before input and before reading a named app's tree, and moves the real pointer. Use only for trusted automations.
 
 ## Recommended hygiene
 

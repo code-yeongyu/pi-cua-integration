@@ -6,18 +6,22 @@ back to the target's own coordinates (screen points on the host).
 
 Localhost frames always show the main display, the one at the global origin
 (0, 0): the in-process sources from screen_sources.py are tried fastest first,
-and cua's own screenshot is the last resort. Sandbox frames come from cua, as
-JPEG when the sandbox can encode it.
+and cua's own screenshot is the last resort. A source that fails or takes over
+SOURCE_BUDGET_S is passed over for STALL_S, so a capture service that stopped
+answering costs its budget once instead of every look of a settle. Sandbox
+frames come from cua, as JPEG when the sandbox can encode it.
 """
 
 from __future__ import annotations
 
 import asyncio  # noqa: ANYIO_OK - the daemon runs on asyncio and stays dependency-free aside from cua
 import base64
+import functools
 import importlib
 import inspect
 import io
 import struct
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -26,6 +30,10 @@ from typing import Any, ClassVar, Final, Literal, Protocol, TypedDict
 from .screen_geometry import Geometry, model_size
 
 JPEG_QUALITY: Final = 80
+# On a Mac whose in-process capture stalled, ScreenCaptureKit gave up after 5 s and mss (CGWindowListCreateImage)
+# answered after 30 s, while cua's own screenshot (the screencapture tool) took 0.1 s; they take well under 1 s otherwise.
+SOURCE_BUDGET_S: Final = 2.0
+STALL_S: Final = 60.0
 
 Mime = Literal["image/jpeg", "image/png"]
 Log = Callable[[str, str], None]
@@ -95,10 +103,12 @@ Discover = Callable[[], tuple[Sequence[LocalSource], Sequence[str]]]
 class ScreenCapture:
 	"""Takes model-ready screenshots and maps model coordinates back through each target's latest one."""
 
-	def __init__(self, log: Log, discover: Discover) -> None:
+	def __init__(self, log: Log, discover: Discover, now: Callable[[], float] = time.monotonic) -> None:
 		self._log = log
 		self._discover = discover
+		self._now = now
 		self._local_sources: Sequence[LocalSource] | None = None
+		self._passed_over: dict[str, float] = {}
 		self._latest: dict[str, Geometry] = {}
 		self._png_only: set[str] = set()
 
@@ -135,13 +145,14 @@ class ScreenCapture:
 			for reason in unavailable:
 				self._log("debug", f"In-process screenshots unavailable: {reason}")
 		for source in self._local_sources:
+			if self._passed_over.get(source.name, 0.0) > self._now():
+				continue
 			try:
-				return await asyncio.to_thread(_local_frame, source)
-			except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - any backend failure falls through to the next source
-				self._log(
-					"warning",
-					f"{source.name} screenshot failed, trying the next source: {type(error).__name__}: {error}",
-				)
+				return await _within(SOURCE_BUDGET_S, lambda: _local_frame(source))
+			except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - any backend failure or overrun falls through to the next source
+				self._passed_over[source.name] = self._now() + STALL_S
+				why = f"took over {SOURCE_BUDGET_S:g} s" if isinstance(error, TimeoutError) else f"failed ({type(error).__name__}: {error})"
+				self._log("warning", f"{source.name} screenshot {why}; trying the next source, and this one again in {STALL_S:g} s")
 		return await self._cua_frame(key, target)
 
 	async def _cua_frame(self, key: str, target: Any) -> Frame:
@@ -159,6 +170,32 @@ class ScreenCapture:
 			self._png_only.add(key)
 			self._log("debug", f"Target cannot encode JPEG screenshots ({error}); using its default format.")
 			return await target.screenshot()
+
+
+async def _within(budget_s: float, grab: Callable[[], Frame]) -> Frame:
+	"""Grab on a daemon thread and wait at most budget_s for it. A grab that overruns finishes on its own and its frame
+	is dropped; being a daemon thread, it never holds up the daemon's exit, as an executor's worker would."""
+	loop = asyncio.get_running_loop()
+	answer: asyncio.Future[Frame] = loop.create_future()
+
+	def hand_over(settle: Callable[[], None]) -> None:
+		if not answer.done():
+			settle()
+
+	def work() -> None:
+		try:
+			frame = grab()
+		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - handed to the waiting request, which reports it
+			settle = functools.partial(answer.set_exception, error)
+		else:
+			settle = functools.partial(answer.set_result, frame)
+		try:
+			loop.call_soon_threadsafe(hand_over, settle)
+		except RuntimeError:
+			return  # the loop closed: the daemon is exiting, and no request waits for this frame
+
+	threading.Thread(target=work, name="screen-source", daemon=True).start()
+	return await asyncio.wait_for(answer, budget_s)
 
 
 def _local_frame(source: LocalSource) -> Frame:

@@ -73,7 +73,7 @@ type hello world; key cmd+s; key Tab Return
 app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read; a screenshot at the end; buttons that answer each sheet or alert)
 done DONE   (ends the run with this final reply when every step passes)
 Finish in the batch that makes the final submit: end it with \`wait screen; done DONE\` (or done <final reply>) when you cannot know what confirms it, else with expect checks and done. The done text is your final reply, so no reply follows. If a step fails, a dialog stays open, buttons no step names come up or much of the window changes, the run goes on and the result says why. ${DIALOG_ADVICE}
-A value runs to the end of its step; quote it to keep a ';'. On the macOS host a click, hover, drag or element step first brings its app to the front unless localhost.background is set, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
+A value runs to the end of its step; quote it to keep a ';'. On the macOS host input stays in the background (no app comes to the front, a hover borrows the user's pointer until the batch answers, keys go to the app input last went to) unless localhost.background is false, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
 
 export function createBatchTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
 	return defineTool({

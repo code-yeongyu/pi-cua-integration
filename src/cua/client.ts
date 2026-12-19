@@ -17,7 +17,7 @@ import {
 	type UiTree,
 } from "./responses.js";
 
-/** A sandbox by name, or the host; background leaves the host's front app to the user (localhost.background). */
+/** A sandbox by name, or the host; background leaves the host's front app and pointer to the user (localhost.background). */
 export type Target =
 	| { readonly kind: "sandbox"; readonly name: string }
 	| { readonly kind: "localhost"; readonly background: boolean };
@@ -35,7 +35,7 @@ function encodeTarget(target: Target): Record<string, unknown> {
 	if (target.kind === "sandbox") {
 		return { target_kind: "sandbox", target_name: target.name };
 	}
-	return target.background ? { target_kind: "localhost", background: true } : { target_kind: "localhost" };
+	return { target_kind: "localhost", background: target.background };
 }
 
 export interface CuaClient {

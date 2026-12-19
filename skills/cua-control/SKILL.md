@@ -22,13 +22,10 @@ Every turn costs about two seconds, and every word you write adds to it.
 - Send everything you can already name on one screen as one `cua_batch`
   script.
 - Write no text between tool calls.
-- Finish the task inside the batch that makes the final submit: end it with
-  `wait screen; done DONE` (or `done <final reply>`) when you cannot know
-  what confirms it, else with `expect` checks and `done`. When every step
-  passes and the end looks finished, the run ends there with that answer as
-  the reply. If you reply yourself instead, reply with only the final word
-  the instructions ask for, such as DONE, and nothing else (one short line
-  when they ask for none).
+- Finish the task inside its last batch: check the result with `expect`
+  steps and end the script with `done <one-line answer>`. When every step
+  passes, the run ends there with that answer as the reply. If you reply
+  yourself instead, use one short line.
 
 ## On a macOS host, read the accessibility tree first
 
@@ -57,9 +54,9 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
   and unlabelled window buttons by what they are (`"close button"`).
 - `@170,166 40x12` is the centre and size in pixels of the latest
   screenshot, for a `click` when an element has no action.
-- `app: "BenchLab"` reads that app's window and brings the app to the front
-  first (unless `localhost.background` is set), so a window that was not
-  active shows all it has; later actions use the same app. Pass the
+- `app: "BenchLab"` reads that app's window (bringing the app to the front
+  first only with `localhost.background` false, so a window that was not
+  active shows all it has); later actions, clicks and keys use the same app. Pass the
   returned revision as `since` to get only the lines that changed: `+` new,
   `~` changed, `-` gone.
 - A table or outline row reads `[e30] AXRow #2 "Q3 roadmap" @128,131 153x16
@@ -91,11 +88,9 @@ cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"
 | `reorder e2 Print slides, Send invites` | Drag a list's rows into this order (below) |
 | `wait "Saved"`, `wait e9 gone`, `wait e3 = Done`, `wait sheet 5s` | Wait for an element, for it to go, for a value (default 3s, at most 15s) |
 | `wait screen` | Wait for the screen to change after the last action |
-| `wait 1s`, `wait 500ms` | Wait at most that long for the screen to settle; name what you wait for instead when you can (`wait "Saved"`) |
 | `expect e3 = Ada`, `expect "Error" gone` | Check what an element shows (a field's value; a row's, button's or text's name), or that nothing matches |
 | `click 120,340`, `click 120,340 right x2 cmd` | Pixel steps in the latest screenshot; a click may add `right` or `middle`, `x2` or `x3`, and keys to hold |
 | `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` | Hover, drag, scroll (`dy`, negative is down, or `dx,dy`) |
-| `move 50,50 1.5s` | Hover and rest there that long before the next step, as a tooltip needs |
 | `type hello world`, `key cmd+s`, `key Tab Return` | Type text; press one chord or several |
 
 - Name an element by its id (`e12`), by its name in quotes
@@ -118,26 +113,20 @@ picks another action); a one-step script is just as short.
 
 ## Finish the task with done
 
-End the batch that makes the final submit with `done`. When you cannot
-know what will confirm it, wait for the screen to change and end there:
+End the batch that completes the task with checks and `done`:
 
 ```text
 set e3 Lucas Moreau; set e5 lucas@example.com; pick e20 Operations; press e24
-wait screen
-done DONE
+expect "Status" = Submitted
+done Submitted the form for Lucas Moreau
 ```
 
-When you know what the screen should show, check it instead:
-`press e24; expect "Status" = Submitted; done Submitted the form for Lucas Moreau`.
-
-When every step passes and the end looks finished, the run ends with the
+When every step passes and no dialog is left open, the run ends with the
 answer as the reply, without another turn: when the instructions ask for a
-final word such as DONE, write `done DONE` and send nothing after it. The
-end does not look finished, and the task goes on with the result saying why,
-when a step fails, a dialog is left open, buttons came up that no step names
-(a cookie banner over the form, a confirmation to press), or 35% or more of
-the window changed after the last action (a new page). Give the value the
-task asked for in the answer. `cua_click` and `cua_ax_act` take `done` too.
+final word such as DONE, write `done DONE` and send nothing after it. When a step fails or a
+dialog comes up, the result says so and the task goes on. Use `done` only
+when the checks before it prove the task is complete; give the value the
+task asked for in the answer.
 
 ## Dialogs that come up during a batch
 
@@ -176,9 +165,10 @@ done Reordered the list
 
 - Give the list's id and the rows' names as the tree shows them; rows left
   out keep their order below the named ones. Quote a name with a comma.
-- Like a press, it brings the list's app to the front first unless
-  `localhost.background` is set, and a sheet a drop raises is a dialog like
-  any other: `ondialog` answers it, else the batch stops there.
+- In the background its drags go to the list's window without bringing
+  the app to the front (with `localhost.background` false it comes to the
+  front first), and a sheet a drop raises is a dialog like any other:
+  `ondialog` answers it, else the batch stops there.
 - When the tree shows no rows (a canvas or a web page), drag with pixels.
 
 ## Fall back to pixels
@@ -192,10 +182,13 @@ unavailable. Pixel steps batch the same way:
 click 412,300; type ada; key Tab; type correct horse; key Return
 ```
 
-To read a tooltip, hover and rest in one call: `move 453,138 1.5s; shot`
-returns the screenshot taken after the pointer rested there, which shows it. A tooltip shows about a second
-after the pointer rests, and only in the app in front. Check the tree first:
-a tooltip it shows as `help="..."` needs no hover.
+To read a tooltip, hover and wait for it in one call:
+`move 453,138; wait screen` returns the screenshot that shows it. A tooltip shows about 1.5 s
+after the pointer rests. Check the tree first: a tooltip it shows as
+`help="..."` needs no hover. On a macOS host in the background a hover
+borrows the user's pointer until the call answers and then puts it back, so
+what it showed goes away: click what a hover shows in the same batch
+(`move 120,40; click 300,90`).
 
 ## Every action returns its screenshot
 
@@ -248,10 +241,11 @@ cua_click({ x: 320, y: 180, modifiers: ["cmd"] })      // add to a selection (ma
 
 Supported buttons: `left`, `right`, `middle`. Modifiers are held for the
 whole click: `shift`, `ctrl`, `alt`, `cmd` (Command on macOS, the
-Super/Windows key elsewhere). On a macOS host the app whose window is under
-the pointer comes to the front first, so the first click is not spent
-activating a background window, and the button goes down only once the
-pointer is at the point.
+Super/Windows key elsewhere). On a macOS host the click goes to the window at
+the point in the background, without moving the pointer; with
+`localhost.background` false the app whose window is under the pointer comes
+to the front first, so the first click is not spent activating a background
+window, and the button goes down only once the pointer is at the point.
 
 ## `cua_move`
 
@@ -261,8 +255,11 @@ cua_move({ x: 640, y: 12 })                            // hover a toolbar
 
 Moves the pointer without clicking, for anything that only appears on hover:
 toolbar actions, tooltips, menus that open on hover. The returned screenshot
-shows what the hover revealed. On a macOS host the pointer tools bring the
-app under the pointer to the front first.
+shows what the hover revealed. On a macOS host in the background the pointer
+rests there until the app shows a tooltip or menu (at most 2 s) and goes back
+to the user once the screenshot is taken, so what the hover showed goes away:
+hover and click it in one `cua_batch`. It is refused when another window
+covers the point.
 
 ## `cua_drag`
 

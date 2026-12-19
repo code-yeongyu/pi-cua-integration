@@ -34,7 +34,7 @@ export function createAxActTool(manager: SandboxManager, client: CuaClient, guar
 		name: "cua_ax_act",
 		label: "Cua: accessibility action",
 		description:
-			"Act on one element of the latest accessibility tree by id through the macOS accessibility API, without the pointer: press (the default), set with a value (a field's text, the pop-up or menu item to pick, on or off, a slider's number; on a row, its editable cell), focus, menu (its context menu), or select a table or outline row. For more than one action, send a batch script. It brings the tree's app to the front first unless localhost.background is set, and refuses an element whose role or name changed since the tree. Returns what changed in the tree, or all of a sheet or dialog the action opened, with ids; screenshot: true adds a screenshot.",
+			"Act on one element of the latest accessibility tree by id through the macOS accessibility API, without the pointer: press (the default), set with a value (a field's text, the pop-up or menu item to pick, on or off, a slider's number; on a row, its editable cell), focus, menu (its context menu), or select a table or outline row. For more than one action, send a batch script. It brings the tree's app to the front first only when localhost.background is false, and refuses an element whose role or name changed since the tree. Returns what changed in the tree, or all of a sheet or dialog the action opened, with ids; screenshot: true adds a screenshot.",
 		parameters: AxActParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

@@ -219,7 +219,7 @@ class TestDaemon(daemon.Daemon):
 		return FakeHost()
 
 async def main():
-	reply = await TestDaemon().handle_click({"target_kind": "localhost", "x": 1, "y": 2, "screenshot": False})
+	reply = await TestDaemon().handle_click({"target_kind": "localhost", "background": False, "x": 1, "y": 2, "screenshot": False})
 	print(json.dumps({"reply": reply, "events": events}))
 
 asyncio.run(main())
@@ -267,7 +267,7 @@ class TestDaemon(daemon.Daemon):
 		return FakeHost()
 
 async def main():
-	reply = await TestDaemon().handle_click({"target_kind": "localhost", "x": 1, "y": 2, "screenshot": True})
+	reply = await TestDaemon().handle_click({"target_kind": "localhost", "background": False, "x": 1, "y": 2, "screenshot": True})
 	shot = reply["screenshot"]
 	print(json.dumps({"settle": shot["settle"], "image": [shot["mime"], shot["width"], shot["height"]], "events": events}))
 
