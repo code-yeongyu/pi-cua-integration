@@ -28,10 +28,28 @@ class ScreenWindow:
 		return left <= x < left + width and top <= y < top + height
 
 
+# System processes that keep a transparent window the size of a whole display above every app window (macOS 26: the
+# Dock at layer 20, Notification Center at 21). Input passes through it except where they draw, so it covers nothing.
+DISPLAY_HOSTS = frozenset({"Dock", "Notification Center", "Window Server"})
+
+
 def at(quartz: Any, x: float, y: float) -> list[ScreenWindow]:
-	"""The visible windows of every layer at a point in screen points, front to back."""
+	"""The visible windows of every layer at a point in screen points, front to back, without the display-sized host
+	windows of DISPLAY_HOSTS."""
+	displays = display_frames(quartz)
 	shown = (window(info) for info in listed(quartz, on_screen=True) if info.get("kCGWindowAlpha", 1) > 0)
-	return [each for each in shown if each.holds(x, y)]
+	return [each for each in shown if each.holds(x, y) and not host_layer(each, displays)]
+
+
+def host_layer(each: ScreenWindow, displays: frozenset[Frame]) -> bool:
+	return each.layer > 0 and each.owner in DISPLAY_HOSTS and each.frame in displays
+
+
+def display_frames(quartz: Any) -> frozenset[Frame]:
+	"""The frames of the active displays in screen points."""
+	_error, ids, _count = quartz.CGGetActiveDisplayList(16, None, None)
+	frames = (quartz.CGDisplayBounds(each) for each in ids or ())
+	return frozenset((f.origin.x, f.origin.y, f.size.width, f.size.height) for f in frames)
 
 
 def normal(quartz: Any, *, on_screen: bool) -> list[Any]:
