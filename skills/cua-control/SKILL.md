@@ -183,10 +183,12 @@ click 412,300; type ada; key Tab; type correct horse; key Return
 ```
 
 To read a tooltip, hover and wait for it in one call:
-`move 453,138; wait screen` returns the screenshot that shows it. A tooltip shows about a second
-after the pointer rests, and only in the app in front. Check the tree first:
-a tooltip it shows as `help="..."` needs no hover. On a macOS host a hover
-needs `localhost.background` false; in the background it is refused.
+`move 453,138; wait screen` returns the screenshot that shows it. A tooltip shows about 1.5 s
+after the pointer rests. Check the tree first: a tooltip it shows as
+`help="..."` needs no hover. On a macOS host in the background a hover
+borrows the user's pointer until the call answers and then puts it back, so
+what it showed goes away: click what a hover shows in the same batch
+(`move 120,40; click 300,90`).
 
 ## Every action returns its screenshot
 
@@ -253,9 +255,11 @@ cua_move({ x: 640, y: 12 })                            // hover a toolbar
 
 Moves the pointer without clicking, for anything that only appears on hover:
 toolbar actions, tooltips, menus that open on hover. The returned screenshot
-shows what the hover revealed. On a macOS host it needs
-`localhost.background` false, which brings the app under the pointer to the
-front first; in the background a hover is refused.
+shows what the hover revealed. On a macOS host in the background the pointer
+rests there until the app shows a tooltip or menu (at most 2 s) and goes back
+to the user once the screenshot is taken, so what the hover showed goes away:
+hover and click it in one `cua_batch`. It is refused when another window
+covers the point.
 
 ## `cua_drag`
 

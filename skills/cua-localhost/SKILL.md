@@ -39,13 +39,16 @@ permission below and pyobjc's ApplicationServices, which cua's macOS input
 stack (pynput) already installs.
 
 By default (`"background": true`) the agent works while you keep using the
-Mac: nothing is brought to the front and your pointer does not move. A
+Mac: nothing is brought to the front, and your pointer moves only for a
+hover, for a moment. A
 click, drag or scroll goes through WindowServer's SkyLight to the window at
 its point (the latest tree's app's window there, even behind another window
 or on another Space), typing goes in at the focused text field of the app
 input last went to, and keys go to that app once its window is proven key.
-A hover is refused, since apps show hover effects only for the real
-pointer, and so is input aimed at the app in front, which is yours.
+A hover borrows your pointer, since apps show hover effects only for the
+real pointer, and puts it back where you left it once its screenshot is
+taken, or at once if you move it; input aimed at the app in front, which is
+yours, is refused.
 With `"background": false` a click, hover or drag first brings the app
 whose window is under the pointer to the front, and an accessibility action
 or a list reorder the app of the latest tree, once per call and only when
