@@ -25,7 +25,8 @@ const DONE_LINE =
 	"Finish in the last cua_batch: check the outcome with expect steps, then end the script with `done <final reply>`. When these instructions ask you to finish by replying DONE (or another word or status), do that inside the last cua_batch as `done DONE`: the done line IS your final reply, so never send a separate final message after a batch that passed. When a step fails or a dialog stays open, the task goes on.";
 
 export type AgentStartHandler = (
-	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,
+	event: Pick<BeforeAgentStartEvent, "systemPrompt"> &
+		({ prompt: string; messageType?: "user" } | { messageType: "custom" }),
 ) => Promise<BeforeAgentStartEventResult | undefined>;
 
 export interface AgentStartOptions {
@@ -69,7 +70,8 @@ export function createAgentStartHandler(options: AgentStartOptions): AgentStartH
 		`</${CUA_SECTION_TAG}>`,
 	].join("\n");
 	return async (event) => {
-		if (!options.activeTools().includes("cua_batch")) return undefined;
+		// Idle custom turns have no user prompt. Older Pi user events have no messageType.
+		if (event.messageType === "custom" || !options.activeTools().includes("cua_batch")) return undefined;
 		const tree = target === undefined ? undefined : await startTree(options.client, target, event.prompt);
 		const prompt = event.systemPrompt.includes(`<${CUA_SECTION_TAG}>`)
 			? {}

@@ -1,6 +1,6 @@
 import { registerCuaCommand } from "./commands/cua.js";
 import { loadConfig } from "./config/load.js";
-import { type CuaClient, createCuaClient } from "./cua/client.js";
+import { createCuaClient, type CuaClient } from "./cua/client.js";
 import { type DaemonHandle, startDaemon } from "./cua/daemon.js";
 import { errorMessage } from "./cua/errors.js";
 import { PYTHON_DAEMON_SCRIPT } from "./cua/paths.js";
