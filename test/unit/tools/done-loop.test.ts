@@ -6,7 +6,11 @@ import type { ToolDefinition } from "../../../src/pi/index.js";
 import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { fakeDaemon, localhostTools } from "./localhost-tools.js";
 
-const TREE = { text: 'Window "Form" of BenchLab (pid 42), revision 2: 4 elements; 1 changed', revision: 2 };
+const TREE = {
+	text: 'Window "Form" of BenchLab (pid 42), revision 2: 4 elements; 1 changed',
+	revision: 2,
+	elements: 4,
+};
 
 function agentTool(tools: ReadonlyMap<string, ToolDefinition>, name: string): AgentTool {
 	const tool = tools.get(name);

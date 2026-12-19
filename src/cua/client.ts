@@ -52,7 +52,7 @@ export interface CuaClient {
 	}): Promise<{ name: string }>;
 	stopSandbox(name: string): Promise<void>;
 	listSandboxes(): Promise<ReadonlyArray<SandboxSummary>>;
-	screenshot(target: Target): Promise<ScreenshotResult>;
+	screenshot(target: Target, timeoutMs?: number): Promise<ScreenshotResult>;
 	click(
 		target: Target,
 		input: {
@@ -127,8 +127,8 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 		async listSandboxes() {
 			return decodeListSandboxesResult(await daemon.call("list_sandboxes"));
 		},
-		async screenshot(target) {
-			return decodeScreenshotResult(await daemon.call("screenshot", encodeTarget(target)));
+		async screenshot(target, timeoutMs) {
+			return decodeScreenshotResult(await daemon.call("screenshot", encodeTarget(target), timeoutMs));
 		},
 		async click(target, input) {
 			return act("click", target, {

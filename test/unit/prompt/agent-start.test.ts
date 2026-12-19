@@ -17,11 +17,26 @@ import { type DaemonCall, fakeDaemon } from "../tools/localhost-tools.js";
 
 const PROMPT = "BenchLab is already open on your Mac. Reorder the list, then press Done.";
 const SYSTEM = "You operate a macOS desktop. When the task is done, reply with the single word DONE.";
+const LINES = [
+	'[e1] AXTable "Task list" @130,145 200x90',
+	...Array.from(
+		{ length: 10 },
+		(_, row) => `[e${row + 2}] AXRow #${row + 1} "Task ${row + 1}" @130,${110 + 18 * row} 200x18`,
+	),
+	'[e12] AXButton "Done" @55,207 50x15 [press]',
+];
 const TREE = {
-	text: 'Window "BenchLab" of BenchLab (pid 42), revision 1: 2 elements.\n[e1] AXTable "Task list" @130,145 200x90\n[e2] AXButton "Done" @55,207 50x15 [press]',
+	text: [`Window "BenchLab" of BenchLab (pid 42), revision 1: ${LINES.length} elements.`, ...LINES].join("\n"),
 	revision: 1,
+	elements: LINES.length,
 	front: "Brought BenchLab to the front first.",
 };
+const SPARSE = {
+	text: 'Window "BenchLab" of BenchLab (pid 42), revision 1: 2 elements.\n[e1] AXGroup "Actions" @108,105 100x27\n[e2] AXStaticText "Status" @192,174 265x15',
+	revision: 1,
+	elements: 2,
+};
+const SHOT = { data_b64: "/9j/START", mime: "image/jpeg", width: 1280, height: 720 };
 
 interface Setup {
 	readonly config: CuaConfig;
@@ -177,7 +192,7 @@ describe("before_agent_start", () => {
 		const text = ['Window "List" of BenchLab (pid 42), revision 1: 400 elements.', ...rows].join("\n");
 		const { start } = setup({
 			config: { mode: "localhost", localhost: { observeOnStart: true } },
-			answer: () => ({ text, revision: 1 }),
+			answer: () => ({ text, revision: 1, elements: 400 }),
 		});
 		// when
 		const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
@@ -186,6 +201,42 @@ describe("before_agent_start", () => {
 		expect(typeof content === "string" && content.length <= 12_500).toBe(true);
 		expect(content).toEqual(expect.stringContaining(`${rows[0]}\n`));
 		expect(content).not.toEqual(expect.stringContaining(rows[399] ?? ""));
+	});
+});
+
+describe("a sparse start tree", () => {
+	it("#given a start tree of fewer than 12 elements #when a run starts #then a screenshot taken within 1 s follows the tree in the start message", async () => {
+		// given
+		const { start, calls } = setup({
+			config: { mode: "localhost", localhost: { observeOnStart: true } },
+			answer: (call) => (call.method === "screenshot" ? SHOT : SPARSE),
+		});
+		// when
+		const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
+		// then
+		expect(calls.map((call) => call.method)).toEqual(["ui_tree", "screenshot"]);
+		expect(calls[1]?.timeoutMs).toBeLessThanOrEqual(1_000);
+		expect(result?.message?.content).toEqual([
+			{ type: "text", text: expect.stringContaining(SPARSE.text) },
+			{ type: "image", data: SHOT.data_b64, mimeType: SHOT.mime },
+		]);
+	});
+
+	it("#given a sparse start tree and a screenshot the daemon does not take in time #when a run starts #then the tree alone follows the prompt", async () => {
+		// given
+		const { start } = setup({
+			config: { mode: "localhost", localhost: { observeOnStart: true } },
+			answer: (call) => {
+				if (call.method === "screenshot") {
+					throw new CuaDaemonRequestTimeoutError("timed out after 1000 ms: screenshot");
+				}
+				return SPARSE;
+			},
+		});
+		// when
+		const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
+		// then
+		expect(result?.message?.content).toEqual(expect.stringContaining(SPARSE.text));
 	});
 });
 

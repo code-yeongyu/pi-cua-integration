@@ -141,7 +141,7 @@ class AxSession:
 			notes.append(f"Not every element was read: {'; '.join(snapshot.notes)}. Pass maxNodes (up to {MAX_NODES}).")
 		if not snapshot.placed:
 			notes.append("Coordinates are missing: no screenshot of the host could be taken.")
-		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision}
+		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision, "elements": len(lines)}
 
 	def resolve(self, target: str | ax_tree.Selector, app: str | None) -> ax_tree.Node:
 		"""The element an action means, read now: the one an id names if it still has its role and name, or the one

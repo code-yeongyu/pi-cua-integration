@@ -11,6 +11,10 @@ export const START_TREE_TYPE = "cua-ui-tree";
 export const START_TREE_TIMEOUT_MS = 400;
 /** How long session start waits for the daemon to get the first tree read ready. */
 export const WARM_TIMEOUT_MS = 3_000;
+/** A start tree of fewer elements leaves out what only shows on screen, such as unnamed icons and hover toolbars. */
+export const START_SHOT_BELOW = 12;
+/** How long a run's start waits for the screenshot after a sparse tree before it goes on without one. */
+export const START_SHOT_TIMEOUT_MS = 1_000;
 // Each text in a line is clipped, so 150 elements in 12,000 characters stay near 3k tokens at most.
 const START_TREE_NODES = 150;
 const START_TREE_CHARS = 12_000;
@@ -25,6 +29,8 @@ const DONE_LINE =
 	"Finish in the cua_batch that makes the final submit: end it with `wait screen; done <final reply>` when you cannot know what will confirm it, else with expect checks and done. When these instructions ask you to finish by replying DONE (or another word or status), that word is the final reply: `wait screen; done DONE`. The done line IS your final reply, so never send a separate final message after a batch that passed. If a step fails, a dialog stays open, or the end looks like another step of the task (buttons no step names came up, or much of the window changed), the run goes on and the result says why.";
 const REPLY_LINE =
 	"When you end with a text reply instead of done, reply with only the final word these instructions ask for, such as DONE, and nothing else (one short line when they ask for none).";
+
+type StartContent = NonNullable<BeforeAgentStartEventResult["message"]>["content"];
 
 export type AgentStartHandler = (
 	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,
@@ -45,16 +51,12 @@ export function startTreeTarget(manager: SandboxManager, platform: NodeJS.Platfo
 
 /** Get the daemon's first tree read ready, so a run's start tree fits in its wait; when that fails, the read pays. */
 export async function warmStartTree(client: CuaClient, target: Target): Promise<void> {
-	try {
-		await client.warm(target, WARM_TIMEOUT_MS);
-	} catch (error) {
-		if (!isDaemonFailure(error)) throw error;
-	}
+	await unlessDaemonFails(client.warm(target, WARM_TIMEOUT_MS));
 }
 
 /**
  * While cua_batch is active, the cua section goes after the system prompt (a custom one drops the tools' prompt
- * guidelines), and the screen's tree follows the prompt when it is read in time.
+ * guidelines), and the screen's tree follows the prompt when it is read in time, with a screenshot when it is sparse.
  */
 export function createAgentStartHandler(options: AgentStartOptions): AgentStartHandler {
 	const target = startTreeTarget(options.manager, options.platform);
@@ -73,36 +75,42 @@ export function createAgentStartHandler(options: AgentStartOptions): AgentStartH
 	].join("\n");
 	return async (event) => {
 		if (!options.activeTools().includes("cua_batch")) return undefined;
-		const tree = target === undefined ? undefined : await startTree(options.client, target, event.prompt);
+		const content = target === undefined ? undefined : await startScreen(options.client, target, event.prompt);
 		const prompt = event.systemPrompt.includes(`<${CUA_SECTION_TAG}>`)
 			? {}
 			: { systemPrompt: `${event.systemPrompt}\n\n${section}` };
 		const message =
-			tree === undefined
-				? {}
-				: {
-						message: {
-							customType: START_TREE_TYPE,
-							content: `The screen as this task starts (cua_ui_tree; its ids and revision hold):\n${tree}`,
-							display: false,
-						},
-					};
+			content === undefined ? {} : { message: { customType: START_TREE_TYPE, content, display: false } };
 		return { ...prompt, ...message };
 	};
 }
 
 /**
- * Read through cua_ui_tree's own path and front-app rules, so its ids and revision carry on. A daemon failure leaves
- * the read to the model's cua_ui_tree, which reports it.
+ * The screen as the task starts: its tree, read through cua_ui_tree's own path and front-app rules so its ids and
+ * revision carry on, then a screenshot when the tree is sparse. A daemon failure leaves the tree to the model's
+ * cua_ui_tree, which reports it, and a screenshot that fails leaves the tree alone.
  */
-async function startTree(client: CuaClient, target: Target, prompt: string): Promise<string | undefined> {
+async function startScreen(client: CuaClient, target: Target, prompt: string): Promise<StartContent | undefined> {
+	const read = { namedIn: prompt, maxNodes: START_TREE_NODES, timeoutMs: START_TREE_TIMEOUT_MS };
+	const tree = await unlessDaemonFails(client.uiTree(target, read));
+	if (tree === undefined) return undefined;
+	const text = `The screen as this task starts (cua_ui_tree; its ids and revision hold):\n${clip(treeText(tree))}`;
+	const shot =
+		tree.elements < START_SHOT_BELOW
+			? await unlessDaemonFails(client.screenshot(target, START_SHOT_TIMEOUT_MS))
+			: undefined;
+	if (shot === undefined) return text;
+	const follows = `The tree lists few elements, so a ${shot.width}x${shot.height} screenshot of the screen follows; pixel steps use its coordinates.`;
+	return [
+		{ type: "text", text: `${text}\n${follows}` },
+		{ type: "image", data: shot.data, mimeType: shot.mimeType },
+	];
+}
+
+/** What a daemon call answers, or undefined when the daemon fails; a later call of the model's reports that. */
+async function unlessDaemonFails<T>(call: Promise<T>): Promise<T | undefined> {
 	try {
-		const tree = await client.uiTree(target, {
-			namedIn: prompt,
-			maxNodes: START_TREE_NODES,
-			timeoutMs: START_TREE_TIMEOUT_MS,
-		});
-		return clip(treeText(tree));
+		return await call;
 	} catch (error) {
 		if (isDaemonFailure(error)) return undefined;
 		throw error;

@@ -5,7 +5,11 @@ import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { parseScript } from "../../../src/tools/batch-script.js";
 import { fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 
-const TREE = { text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed', revision: 2 };
+const TREE = {
+	text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed',
+	revision: 2,
+	elements: 7,
+};
 
 function textOf(result: { readonly content: ReadonlyArray<{ readonly type: string; readonly text?: string }> }) {
 	return result.content

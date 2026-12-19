@@ -35,6 +35,22 @@ const EMPTY_PAGE = [
 ];
 
 describe("accessibility tree snapshots", () => {
+	it("#given a form #when its tree is read in full and then since that revision #then both answers count every element the window lists, not only the lines that come back", async () => {
+		// given
+		const source = `${FORM}
+first = run(test_daemon.handle_ui_tree(localhost))
+field.attributes["AXValue"] = "Grace"
+changed = run(test_daemon.handle_ui_tree({**localhost, "since": first["revision"]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([len(elements(first)), first["elements"], len(elements(changed)), changed["elements"]]))
+`);
+		// then
+		const [listed, counted, changedLines, countedAgain] = result as [number, number, number, number];
+		expect([counted, changedLines, countedAgain]).toEqual([listed, 1, listed]);
+	});
+
 	it.each([
 		{
 			condition: "another app in front",
