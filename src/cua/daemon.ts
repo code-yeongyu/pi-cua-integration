@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import type { Readable, Writable } from "node:stream";
 
 import {
 	CuaDaemonExitError,
@@ -18,6 +19,8 @@ export interface DaemonStartOptions {
 	readonly startupTimeoutMs: number;
 	readonly requestTimeoutMs: number;
 	readonly onLog?: (event: { level: string; message: string }) => void;
+	/** Leave this process free to exit while the daemon runs, as one started before a session needs it must. */
+	readonly unref?: boolean;
 }
 
 export interface DaemonHandle {
@@ -48,6 +51,13 @@ export async function startDaemon(options: DaemonStartOptions): Promise<DaemonHa
 		env: options.env,
 		stdio: ["pipe", "pipe", "pipe"],
 	});
+	if (options.unref === true) {
+		// The process and each of its pipes would keep this process alive on its own.
+		child.unref();
+		for (const stream of [child.stdin, child.stdout, child.stderr]) {
+			unrefStream(stream);
+		}
+	}
 
 	const emitter = new EventEmitter();
 	const pending = new Map<number, PendingCall>();
@@ -220,6 +230,13 @@ export async function startDaemon(options: DaemonStartOptions): Promise<DaemonHa
 	};
 
 	return handle;
+}
+
+/** Node's pipes are sockets and Bun's streams carry unref as well; neither type declares it. */
+function unrefStream(stream: Readable | Writable): void {
+	if ("unref" in stream && typeof stream.unref === "function") {
+		stream.unref();
+	}
 }
 
 export type { DaemonEvent, DaemonResponse } from "./protocol.js";

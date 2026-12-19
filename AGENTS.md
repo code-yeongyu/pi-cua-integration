@@ -38,4 +38,5 @@ Bun 1.4.4 is the dev and CI toolchain; keep `package-lock.json` in sync too (npm
 - `src/commands/` — Slash commands consumed by `pi.registerCommand`
 - `src/prompt/` — What a run starts with (`before_agent_start`): the cua system prompt section and the screen's tree
 - `src/skills/` — Skill metadata, paths returned from `resources_discover`
+- `src/launch.ts` — A session's start (config, daemon, first tree read), begun as the extension loads
 - `src/index.ts` — Extension factory `export default function (pi: ExtensionAPI): void`

@@ -1,24 +1,17 @@
 import { registerCuaCommand } from "./commands/cua.js";
-import { loadConfig } from "./config/load.js";
-import { type CuaClient, createCuaClient } from "./cua/client.js";
-import { type DaemonHandle, startDaemon } from "./cua/daemon.js";
+import type { CuaClient } from "./cua/client.js";
+import type { DaemonHandle } from "./cua/daemon.js";
 import { errorMessage } from "./cua/errors.js";
-import { PYTHON_DAEMON_SCRIPT } from "./cua/paths.js";
 import {
 	describeIncompatibleCua,
 	describeMissingCua,
 	describeStartFailure,
 	installCommand,
 } from "./cua/setup-diagnostics.js";
+import { type Launch, type LaunchOptions, launch } from "./launch.js";
 import type { ExtensionAPI } from "./pi/index.js";
-import {
-	type AgentStartHandler,
-	createAgentStartHandler,
-	startTreeTarget,
-	warmStartTree,
-} from "./prompt/agent-start.js";
-import { SandboxManager } from "./sandbox/manager.js";
-import { resolveMode } from "./sandbox/mode.js";
+import { type AgentStartHandler, createAgentStartHandler } from "./prompt/agent-start.js";
+import type { SandboxManager } from "./sandbox/manager.js";
 import { getSkillPaths, getSkillRoot } from "./skills/paths.js";
 import { ActionGuard } from "./tools/action-guard.js";
 import { registerAllTools } from "./tools/index.js";
@@ -32,20 +25,17 @@ interface ExtensionState {
 
 let state: ExtensionState | undefined;
 
-function buildPythonEnv(
-	baseEnv: NodeJS.ProcessEnv,
-	options: { telemetryEnabled: boolean; cloudApiKey: string | undefined },
-): NodeJS.ProcessEnv {
-	const env: NodeJS.ProcessEnv = { ...baseEnv };
-	env["CUA_TELEMETRY_ENABLED"] = options.telemetryEnabled ? "true" : "false";
-	if (options.cloudApiKey !== undefined && options.cloudApiKey.length > 0) {
-		env["CUA_API_KEY"] = options.cloudApiKey;
-	}
-	env["PYTHONUNBUFFERED"] = "1";
-	return env;
+export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
+	registerExtension(pi, launch);
 }
 
-export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
+/**
+ * The extension, given how a session's daemon is launched. The first launch begins as the extension loads, for the
+ * directory pi runs in, so the daemon's spawn, handshake and first tree read overlap pi's own startup instead of
+ * following it; a session that starts in another directory launches its own.
+ */
+export function registerExtension(pi: ExtensionAPI, start: (options: LaunchOptions) => Launch): void {
+	let early: Launch | undefined = start({ cwd: process.cwd(), early: true });
 	const guard = new ActionGuard();
 	pi.on("turn_start", () => {
 		guard.reset();
@@ -58,43 +48,30 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 	pi.on("before_agent_start", async (event) => state?.agentStart(event));
 
 	pi.on("session_start", async (_event, ctx) => {
-		const loaded = await loadConfig({ cwd: ctx.cwd });
-		const resolution = resolveMode({ config: loaded.resolved, env: process.env });
-		const apiKey = process.env[loaded.resolved.cloud.apiKeyEnv];
-		const env = buildPythonEnv(process.env, {
-			telemetryEnabled: loaded.resolved.telemetry.enabled,
-			cloudApiKey: resolution.mode === "cloud" ? apiKey : undefined,
-		});
+		const current = early?.cwd === ctx.cwd ? early : start({ cwd: ctx.cwd, early: false });
+		if (early !== undefined && early !== current) {
+			stopUnused(early, (message) => ctx.ui.notify(message, "warning"));
+		}
+		early = undefined;
+		current.errors.attach((message) => ctx.ui.notify(message, "error"));
+		const outcome = await current.outcome;
+		const { loaded, resolution } = outcome;
 
 		for (const warning of resolution.warnings) {
 			ctx.ui.notify(`[pi-cua] ${warning}`, "warning");
 		}
 
 		const interpreter = { executable: loaded.resolved.python.executable, platform: process.platform };
-		let daemon: DaemonHandle;
-		try {
-			daemon = await startDaemon({
-				pythonExecutable: loaded.resolved.python.executable,
-				daemonScript: PYTHON_DAEMON_SCRIPT,
-				env,
-				cwd: ctx.cwd,
-				startupTimeoutMs: loaded.resolved.python.startupTimeoutMs,
-				requestTimeoutMs: loaded.resolved.python.requestTimeoutMs,
-				onLog: (entry) => {
-					if (entry.level === "error") {
-						ctx.ui.notify(`[pi-cua daemon] ${entry.message}`, "error");
-					}
-				},
-			});
-		} catch (error) {
-			const fix = describeStartFailure(error, interpreter);
+		if (!outcome.ok) {
+			const fix = describeStartFailure(outcome.error, interpreter);
 			ctx.ui.notify(
-				`[pi-cua] Failed to start Python daemon: ${errorMessage(error)}.${fix === undefined ? "" : ` ${fix}`} Extension disabled for this session.`,
+				`[pi-cua] Failed to start Python daemon: ${errorMessage(outcome.error)}.${fix === undefined ? "" : ` ${fix}`} Extension disabled for this session.`,
 				"error",
 			);
 			return;
 		}
 
+		const { daemon, client, manager } = outcome;
 		if (!daemon.ready.cuaAvailable) {
 			ctx.ui.notify(
 				`[pi-cua] Cua Python package is not available (${daemon.ready.cuaImportError ?? "import failed"}). ${
@@ -106,18 +83,7 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 			);
 		}
 
-		const client = createCuaClient(daemon);
-		const manager = new SandboxManager({
-			client,
-			config: loaded.resolved,
-			mode: resolution.mode,
-			env: process.env,
-		});
-
-		const observed = startTreeTarget(manager, process.platform);
-		if (observed !== undefined) {
-			await warmStartTree(client, observed);
-		}
+		await outcome.warmed;
 		const agentStart = createAgentStartHandler({
 			manager,
 			client,
@@ -161,4 +127,12 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 		}
 		state = undefined;
 	});
+}
+
+function stopUnused(unused: Launch, warn: (message: string) => void): void {
+	void unused.outcome
+		.then((outcome) => (outcome.ok ? outcome.daemon.shutdown() : undefined))
+		.catch((error: unknown) => {
+			warn(`[pi-cua] The daemon started for ${unused.cwd} did not stop cleanly: ${errorMessage(error)}`);
+		});
 }
