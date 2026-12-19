@@ -7,7 +7,7 @@ import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
 import { AxActionParam, axAction } from "./batch-steps.js";
-import { DoneParam, doneScreenshot, finish } from "./done.js";
+import { DoneParam, finish } from "./done.js";
 import { observationLines } from "./observation.js";
 
 export const AxActParams = Type.Object(
@@ -42,8 +42,7 @@ export function createAxActTool(manager: SandboxManager, client: CuaClient, guar
 				const target = manager.resolveTarget(params.sandbox);
 				const action = axAction(params.action, params.value);
 				const step: BatchStep = { do: "ax_act", id: params.id, action, value: params.value };
-				const screenshot = doneScreenshot(params.done, params.screenshot) ?? false;
-				const result = await client.batch(target, { steps: [step], screenshot });
+				const result = await client.batch(target, { steps: [step], screenshot: params.screenshot ?? false });
 				const outcome = result.steps[0];
 				if (outcome === undefined || !outcome.ok) {
 					const failure = outcome?.error ?? "The action did not run.";

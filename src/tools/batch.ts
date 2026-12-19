@@ -9,7 +9,7 @@ import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
 import { parseScript } from "./batch-script.js";
 import { BatchStepParam, batchStep, describeStep } from "./batch-steps.js";
-import { type Done, DoneParam, doneScreenshot, finish } from "./done.js";
+import { type Done, DoneParam, finish } from "./done.js";
 
 export const BatchParams = Type.Object(
 	{
@@ -122,12 +122,11 @@ function batchRequest(params: BatchInput): BatchRequest {
 }
 
 function options(params: BatchInput, script: Omit<BatchRequest, "steps"> | undefined): Omit<BatchRequest, "steps"> {
-	const done = once("done", params.done, script?.done);
 	return {
 		app: once("app", params.app, script?.app),
-		screenshot: doneScreenshot(done, once("screenshot", params.screenshot, script?.screenshot)),
+		screenshot: once("screenshot", params.screenshot, script?.screenshot),
 		onDialog: once("onDialog", params.onDialog, script?.onDialog),
-		done,
+		done: once("done", params.done, script?.done),
 	};
 }
 

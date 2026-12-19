@@ -354,22 +354,6 @@ describe("cua_batch", () => {
 		expect(result.content[0]).toEqual({ type: "image", data: "/9j/END", mimeType: "image/jpeg" });
 	});
 
-	it.each([
-		{ case: "a script ending in done", params: { script: "press e2; done DONE" } },
-		{ case: "done and screenshot false", params: { script: "press e2", done: true, screenshot: false } },
-	])(
-		"#given $case #when the batch runs #then the daemon is asked for the settled screenshot that done is checked against",
-		async ({ params }) => {
-			// given
-			const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4 }], tree: TREE }));
-			const tools = localhostTools(daemon, new ActionGuard());
-			// when
-			await run(tools, "cua_batch", params);
-			// then
-			expect(calls[0]?.params["screenshot"]).toBe(true);
-		},
-	);
-
 	it("#given a batch that ends the run with done DONE and a screenshot #when it runs #then its text leads the result and starts with the final word", async () => {
 		// given
 		const screenshot = { data_b64: "/9j/END", mime: "image/jpeg", width: 1280, height: 831, settle: "settled" };
@@ -402,15 +386,14 @@ describe("cua_ax_act", () => {
 		expect(calls[0]?.params["steps"]).toEqual([step]);
 	});
 
-	it("#given done #when the action passes #then it asks for the settled screenshot and the run ends with its answer", async () => {
+	it("#given done #when the action passes #then the run ends with its answer", async () => {
 		// given
 		const detail = 'Pressed AXButton "Submit".';
-		const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4, detail }], tree: TREE }));
+		const { daemon } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4, detail }], tree: TREE }));
 		const tools = localhostTools(daemon, new ActionGuard());
 		// when
 		const result = await run(tools, "cua_ax_act", { id: "e9", done: "Submitted" });
 		// then
-		expect(calls[0]?.params["screenshot"]).toBe(true);
 		expect(result.terminate).toBe(true);
 		expect(textOf(result).startsWith("Submitted\n")).toBe(true);
 	});

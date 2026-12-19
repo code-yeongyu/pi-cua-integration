@@ -23,11 +23,6 @@ export function endsRun(done: Done): done is true | string {
 	return done !== undefined && done !== false;
 }
 
-/** A call that may end the run settles a screenshot after its last step, which the window's change is measured on. */
-export function doneScreenshot(done: Done, screenshot: boolean | undefined): boolean | undefined {
-	return endsRun(done) ? true : screenshot;
-}
-
 /**
  * A call's result; with done, it ends the run (pi's terminate) when everything passed and the end does not look like
  * another step of the task, and reads as the final reply: its text first, led by the answer itself (`DONE` for

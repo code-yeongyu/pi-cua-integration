@@ -642,7 +642,7 @@ print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"
 			end: { window_change: 0.016, new_buttons: null },
 		},
 	])(
-		"#given a Sign up button that $case #when a batch presses it and waits for the screen, with a screenshot #then the result says how much of the window changed and which buttons came up that no step names",
+		"#given a Sign up button that $case #when a batch presses it and waits for the screen #then the result says how much of the window changed, from the wait's own looks, and which buttons came up that no step names",
 		async ({ press, after, end }) => {
 			// given
 			const source = `${SIGN_UP}
@@ -652,7 +652,7 @@ def pressed():
 sign_up.on_press = pressed
 test_daemon = host_daemon(ax, screens=[window_screen(), ${after}])
 run(test_daemon.handle_ui_tree(localhost))
-result = run(test_daemon.handle_batch({**localhost, "screenshot": True, "steps": [
+result = run(test_daemon.handle_batch({**localhost, "steps": [
 	{"do": "ax_act", "name": "Sign up", "action": "press"},
 	{"do": "wait_for", "screen_change": True, "timeout_ms": 2000},
 ]}))
@@ -677,7 +677,7 @@ confirm = El("AXButton", AXTitle="Confirm sign-up", AXPosition=(100.0, 300.0), A
 sign_up.on_press = lambda: page.children.append(confirm)
 test_daemon = host_daemon(ax, screens=[window_screen(), window_screen(5, 30, 20, 32)])
 run(test_daemon.handle_ui_tree(localhost))
-result = run(test_daemon.handle_batch({**localhost, "screenshot": True, "steps": [
+result = run(test_daemon.handle_batch({**localhost, "steps": [
 	{"do": "ax_act", "name": "Sign up", "action": "press"},
 	{"do": "wait_for", "name": "Confirm sign-up", "timeout_ms": 500},
 ]}))

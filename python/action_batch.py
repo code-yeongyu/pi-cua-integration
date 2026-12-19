@@ -143,7 +143,9 @@ async def run(plan: Plan, host: Host) -> Outcome:
 		outcome = await _observe_tree(outcome, host, plan, start, settle=not (failed or plan.screenshot))
 	if failed:
 		return outcome
-	return replace(outcome, window_change=await _window_change(host, base, outcome.screen))
+	# Without a screenshot, a screen wait after the last action has already looked before and after it.
+	end = outcome.screen if outcome.screen is not None else waited
+	return replace(outcome, window_change=await _window_change(host, base, end))
 
 
 async def _ready(plan: Plan, index: int, host: Host, entry: dict[str, Any]) -> Look | None:
