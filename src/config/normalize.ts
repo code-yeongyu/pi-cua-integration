@@ -85,7 +85,7 @@ export function normalizeConfig(input: CuaConfig | undefined): ResolvedCuaConfig
 	const localhost: ResolvedLocalhostConfig = {
 		confirmDestructive: input?.localhost?.confirmDestructive ?? true,
 		background: input?.localhost?.background ?? false,
-		observeOnStart: input?.localhost?.observeOnStart ?? mode === "localhost",
+		observeOnStart: input?.localhost?.observeOnStart ?? false,
 	};
 
 	const python: ResolvedPythonConfig = {

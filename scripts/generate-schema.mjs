@@ -54,8 +54,9 @@ const localhostConfig = {
 		background: { type: "boolean", default: false },
 		observeOnStart: {
 			type: "boolean",
+			default: false,
 			description:
-				"Start each run on a macOS host with the accessibility tree of the app the prompt names (else the frontmost window). Default true in localhost mode.",
+				"Start each run on a macOS host with the accessibility tree of the app the prompt names (else the frontmost window). The named app comes to the front first unless background is set, so use it on a desktop nobody is using, such as a test VM.",
 		},
 	},
 };
