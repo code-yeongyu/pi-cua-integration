@@ -22,8 +22,8 @@ and shell command happens on the real OS.
   "mode": "localhost",
   "localhost": {
     "confirmDestructive": true,
-    "background": false,  // true while you keep using the Mac yourself
-    "observeOnStart": false // true: each run starts with the tree of the app the prompt names, bringing it to the front
+    "background": true,  // false: input may bring its app to the front and move the pointer
+    "observeOnStart": false // true: each run starts with the tree of the app the prompt names
   }
 }
 ```
@@ -38,17 +38,20 @@ are not in front, without moving the pointer; they need the Accessibility
 permission below and pyobjc's ApplicationServices, which cua's macOS input
 stack (pynput) already installs.
 
-A click, hover or drag first brings the app whose window is under the
-pointer to the front, and an accessibility action or a list reorder the
-app of the latest tree, once per call and only when another app is there;
-the result says `Brought <app> to the front first.` That is what your own
-first click on a background window does, and an app that is not in front
-shows no tooltips.
-A click, drag or scroll also waits until the pointer has reached its point
-before the button goes down. Set `"background": true` while you keep using
-the Mac yourself: then nothing is brought to the front, and accessibility
-actions work on background windows without taking the focus (prefer them
-then; a pixel click on a background window still brings it forward). The actions of
+By default (`"background": true`) the agent works while you keep using the
+Mac: nothing is brought to the front and your pointer does not move. A
+click, drag or scroll goes through WindowServer's SkyLight to the window at
+its point (the latest tree's app's window there, even behind another window
+or on another Space), typing goes in at the focused text field of the app
+input last went to, and keys go to that app once its window is proven key.
+A hover is refused, since apps show hover effects only for the real
+pointer, and so is input aimed at the app in front, which is yours.
+With `"background": false` a click, hover or drag first brings the app
+whose window is under the pointer to the front, and an accessibility action
+or a list reorder the app of the latest tree, once per call and only when
+another app is there; the result says `Brought <app> to the front first.`
+A click, drag or scroll then also waits until the pointer has reached its
+point before the button goes down. The actions of
 one message run in order and stop at the first failure, so a click that
 missed cannot send the text typed after it to another window on your
 desktop. For host shell execution use Pi's built-in

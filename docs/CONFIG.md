@@ -37,12 +37,12 @@ Both are optional. When neither exists the defaults apply (local mode, Linux XFC
 | Key                   | Type    | Default |
 |-----------------------|---------|---------|
 | `confirmDestructive`  | boolean | `true`  |
-| `background`          | boolean | `false` |
+| `background`          | boolean | `true`  |
 | `observeOnStart`      | boolean | `false` |
 
-With `background: false`, a click, hover or drag first brings the app whose window is under the pointer to the front, and an accessibility action or a `reorder` batch step the app of the latest tree, as a person's first click would. Set `background: true` while you keep using the Mac yourself: then nothing is brought to the front, and accessibility actions work on windows in the background without taking the focus.
+With `background: true` (the default) the agent works while you keep using the Mac: on a macOS host no input brings an app to the front or moves your pointer. A click, drag or scroll goes through WindowServer's SkyLight to the window at its point: the window there of the app the request acts in (a batch's `app`, else the latest tree's), even behind another window or on another Space, else the topmost one. Typing goes in at the focused text field of the app input last went to, through accessibility, and keys go to that app once its window is proven to be its key window. A hover is refused, since apps show hover effects and tooltips only where the real pointer is, and so is input that would land in the app in front (yours) or on something that is not an app window, and a drag whose drop point the screen does not show in its app's window, since the drop lands where the screen shows it; nothing of it is sent. Set `background: false` for input that works the way a person's does: a click, hover or drag first brings the app whose window is under the pointer to the front, an accessibility action or a `reorder` batch step the app of the latest tree, and input moves the real pointer.
 
-`observeOnStart` is off by default: reading the start tree brings the named app to the front (unless `background` is set), so turn it on only on a desktop nobody is using, such as a test VM. With `observeOnStart` on a macOS host, each run starts with the tree `cua_ui_tree` would list: of the one app with a window that the prompt names as a word of its own (`BenchLab` in "BenchLab is already open"), else of the frontmost window. It is read through `cua_ui_tree`'s own path, so a named app comes to the front first unless `background` is set, and its ids and revision carry on to later calls. It follows the prompt as a custom message (`cua-ui-tree`, not displayed) when it is read within 400 ms, with at most 150 elements and about 3k tokens; otherwise the run starts without it and the model reads the tree itself. At session start the daemon gets that first read ready (its connection, accessibility and a screenshot), waiting at most 3 s. Set `observeOnStart: false` to read the screen only when the model asks.
+`observeOnStart` is off by default: with `background: false` reading the start tree brings the named app to the front, so turn it on then only on a desktop nobody is using, such as a test VM. With `observeOnStart` on a macOS host, each run starts with the tree `cua_ui_tree` would list: of the one app with a window that the prompt names as a word of its own (`BenchLab` in "BenchLab is already open"), else of the frontmost window. It is read through `cua_ui_tree`'s own path, so a named app comes to the front first when `background` is false, and its ids and revision carry on to later calls. It follows the prompt as a custom message (`cua-ui-tree`, not displayed) when it is read within 400 ms, with at most 150 elements and about 3k tokens; otherwise the run starts without it and the model reads the tree itself. At session start the daemon gets that first read ready (its connection, accessibility and a screenshot), waiting at most 3 s. Set `observeOnStart: false` to read the screen only when the model asks.
 
 ## `cloud`
 
@@ -99,9 +99,9 @@ For each top-level key, project overrides global by **replacing** the correspond
 
   "localhost": {
     "confirmDestructive": true,
-    // true: the user keeps the front app; nothing is brought forward before input.
-    "background": false,
-    // Start each run with the tree of the app the prompt names (macOS host; brings that app to the front).
+    // true (default): you keep the front app and the pointer; input goes to windows in the background.
+    "background": true,
+    // Start each run with the tree of the app the prompt names (macOS host; with background false, brings it to the front).
     "observeOnStart": false
   },
 

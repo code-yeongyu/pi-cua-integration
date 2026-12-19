@@ -54,9 +54,9 @@ Window "Settings" of BenchLab (pid 412), revision 3: 9 elements.
   and unlabelled window buttons by what they are (`"close button"`).
 - `@170,166 40x12` is the centre and size in pixels of the latest
   screenshot, for a `click` when an element has no action.
-- `app: "BenchLab"` reads that app's window and brings the app to the front
-  first (unless `localhost.background` is set), so a window that was not
-  active shows all it has; later actions use the same app. Pass the
+- `app: "BenchLab"` reads that app's window (bringing the app to the front
+  first only with `localhost.background` false, so a window that was not
+  active shows all it has); later actions, clicks and keys use the same app. Pass the
   returned revision as `since` to get only the lines that changed: `+` new,
   `~` changed, `-` gone.
 - A table or outline row reads `[e30] AXRow #2 "Q3 roadmap" @128,131 153x16
@@ -165,9 +165,10 @@ done Reordered the list
 
 - Give the list's id and the rows' names as the tree shows them; rows left
   out keep their order below the named ones. Quote a name with a comma.
-- Like a press, it brings the list's app to the front first unless
-  `localhost.background` is set, and a sheet a drop raises is a dialog like
-  any other: `ondialog` answers it, else the batch stops there.
+- In the background its drags go to the list's window without bringing
+  the app to the front (with `localhost.background` false it comes to the
+  front first), and a sheet a drop raises is a dialog like any other:
+  `ondialog` answers it, else the batch stops there.
 - When the tree shows no rows (a canvas or a web page), drag with pixels.
 
 ## Fall back to pixels
@@ -184,7 +185,8 @@ click 412,300; type ada; key Tab; type correct horse; key Return
 To read a tooltip, hover and wait for it in one call:
 `move 453,138; wait screen` returns the screenshot that shows it. A tooltip shows about a second
 after the pointer rests, and only in the app in front. Check the tree first:
-a tooltip it shows as `help="..."` needs no hover.
+a tooltip it shows as `help="..."` needs no hover. On a macOS host a hover
+needs `localhost.background` false; in the background it is refused.
 
 ## Every action returns its screenshot
 
@@ -237,10 +239,11 @@ cua_click({ x: 320, y: 180, modifiers: ["cmd"] })      // add to a selection (ma
 
 Supported buttons: `left`, `right`, `middle`. Modifiers are held for the
 whole click: `shift`, `ctrl`, `alt`, `cmd` (Command on macOS, the
-Super/Windows key elsewhere). On a macOS host the app whose window is under
-the pointer comes to the front first, so the first click is not spent
-activating a background window, and the button goes down only once the
-pointer is at the point.
+Super/Windows key elsewhere). On a macOS host the click goes to the window at
+the point in the background, without moving the pointer; with
+`localhost.background` false the app whose window is under the pointer comes
+to the front first, so the first click is not spent activating a background
+window, and the button goes down only once the pointer is at the point.
 
 ## `cua_move`
 
@@ -250,8 +253,9 @@ cua_move({ x: 640, y: 12 })                            // hover a toolbar
 
 Moves the pointer without clicking, for anything that only appears on hover:
 toolbar actions, tooltips, menus that open on hover. The returned screenshot
-shows what the hover revealed. On a macOS host the pointer tools bring the
-app under the pointer to the front first.
+shows what the hover revealed. On a macOS host it needs
+`localhost.background` false, which brings the app under the pointer to the
+front first; in the background a hover is refused.
 
 ## `cua_drag`
 
