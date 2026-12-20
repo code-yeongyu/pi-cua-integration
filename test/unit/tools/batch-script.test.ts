@@ -115,6 +115,19 @@ describe("cua_batch scripts", () => {
 		]);
 	});
 
+	it("#given a value led by an apostrophe that no quote closes before a step ends #when the script is parsed #then the apostrophe is typed as text and each step stays its own", () => {
+		// given
+		const script = "type '11:00; key Tab; type '12:00";
+		// when
+		const parsed = parseScript(script);
+		// then
+		expect(parsed.steps).toEqual([
+			{ do: "type", text: "'11:00" },
+			{ do: "key", keys: "Tab" },
+			{ do: "type", text: "'12:00" },
+		]);
+	});
+
 	it.each([
 		{ case: "a name without quotes", script: "press e1; press Done" },
 		{ case: "a pick without a value", script: "pick e8" },
@@ -127,7 +140,7 @@ describe("cua_batch scripts", () => {
 		{ case: "a move rest over 15 s", script: "move 10,20 20s" },
 		{ case: "a move with a word after its point", script: "move 10,20 soon" },
 		{ case: "an expect with a timeout", script: 'expect "Saved" 5s' },
-		{ case: "a quote that is not closed", script: "type 'oops" },
+		{ case: "a name whose quote is not closed", script: 'press "Save' },
 		{ case: "an empty name in a reorder", script: "reorder e2 Apple,,Pear" },
 		{ case: "app given twice", script: "app A; app B; press e2" },
 		{ case: "only option lines", script: "app BenchLab; shot" },
