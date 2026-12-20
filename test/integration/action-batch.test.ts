@@ -357,6 +357,48 @@ print(json.dumps([base64.b64decode(shot["data_b64"]).decode(), shot["settle"], "
 		expect(result).toEqual(["look 3", "settled", false]);
 	});
 
+	it("#given a batch that presses in one app and then names another #when it runs in front #then the steps after the app step read and act in that app, and the step says so", async () => {
+		// given
+		const source = `${TASKS}
+read_apps = []
+plain_scope = ax.scope
+
+def scope(app):
+	read_apps.append(app)
+	return plain_scope(app)
+
+ax.scope = scope
+ax.apps_with_windows["Mail"] = 7
+benchlab = {**localhost, "app": "BenchLab", "background": False}
+run(test_daemon.handle_ui_tree(benchlab))
+read_apps.clear()
+result = run(test_daemon.handle_batch({**benchlab, "steps": [
+	{"do": "ax_act", "name": "Done", "role": "button", "action": "press"},
+	{"do": "app", "app": "Mail"},
+	{"do": "expect", "name": "Status"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({
+	"steps": [[step["ok"], step.get("detail")] for step in result["steps"]],
+	"after_switch": read_apps[read_apps.index("Mail"):] if "Mail" in read_apps else [],
+	"before_switch": read_apps[: read_apps.index("Mail")] if "Mail" in read_apps else read_apps,
+}))
+`);
+		// then
+		expect(result).toEqual({
+			steps: [
+				[true, 'Pressed AXButton "Done".'],
+				[true, "Acting in Mail from here."],
+				[true, 'found AXStaticText "Status"'],
+			],
+			after_switch: expect.arrayContaining(["Mail"]),
+			before_switch: expect.not.arrayContaining(["Mail"]),
+		});
+		expect((result as { after_switch: string[] }).after_switch.every((app) => app === "Mail")).toBe(true);
+	});
+
 	it.each([
 		{
 			background: false,

@@ -49,6 +49,11 @@ export const BatchParams = Type.Object(
 				},
 			),
 		),
+		ondialog: Type.Optional(
+			Type.Union([Type.String(), Type.Array(Type.String(), { minItems: 1, maxItems: 8 })], {
+				description: "The script's spelling of onDialog: the button to press, or several names.",
+			}),
+		),
 		done: DoneParam,
 		sandbox: Type.Optional(Type.String()),
 	},
@@ -70,7 +75,7 @@ expect e3 = Ada; expect "Error" gone
 reorder e2 Print slides, Test projector   (drags the list's rows into this order)
 click 120,340; click 120,340 right x2 cmd; move 50,50 1.5s; drag 10,10 200,200; scroll 400,300 -5   (pixels of the latest screenshot; a move's time rests the pointer there, as a tooltip needs)
 type hello world; key cmd+s; key Tab Return
-app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read; a screenshot at the end; buttons that answer each sheet or alert)
+app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read, and after a step the app the next steps act in; a screenshot at the end; buttons that answer each sheet or alert)
 done DONE   (ends the run with this final reply when every step passes)
 Finish in the batch that makes the final submit: end it with \`wait screen; done DONE\` (or done <final reply>) when you cannot know what confirms it, else with expect checks and done. The done text is your final reply, so no reply follows. If a step fails, a dialog stays open, buttons no step names come up or much of the window changes, the run goes on and the result says why. ${DIALOG_ADVICE}
 A value runs to the end of its step; quote it to keep a ';'. On the macOS host input stays in the background (no app comes to the front, a hover borrows the user's pointer until the batch answers, keys go to the app input last went to) unless localhost.background is false, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
@@ -125,7 +130,11 @@ function options(params: BatchInput, script: Omit<BatchRequest, "steps"> | undef
 	return {
 		app: once("app", params.app, script?.app),
 		screenshot: once("screenshot", params.screenshot, script?.screenshot),
-		onDialog: once("onDialog", params.onDialog, script?.onDialog),
+		onDialog: once(
+			"onDialog",
+			params.onDialog ?? (params.ondialog === undefined ? undefined : { press: params.ondialog }),
+			script?.onDialog,
+		),
 		done: once("done", params.done, script?.done),
 	};
 }

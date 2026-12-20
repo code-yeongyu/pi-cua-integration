@@ -149,6 +149,16 @@ export const BatchStepParam = Type.Union([
 		},
 		strict,
 	),
+	Type.Object(
+		{
+			do: Type.Literal("app"),
+			app: Type.String({
+				description:
+					"Act in this app from this step on (macOS host): its window is read, and it comes to the front unless localhost.background is set.",
+			}),
+		},
+		strict,
+	),
 ]);
 
 /** A JSON step as the daemon takes it: an ax_act's action by its full name. */
@@ -185,6 +195,8 @@ export function describeStep(step: BatchStep): string {
 			return `expect ${step.gone === true ? "no " : ""}${describeElement(step)}`;
 		case "pause":
 			return step.rest === true ? `rest ${step.ms} ms` : `wait at most ${step.ms} ms for the screen`;
+		case "app":
+			return `act in ${step.app}`;
 		default:
 			return unreachable(step);
 	}

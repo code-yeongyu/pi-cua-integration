@@ -100,7 +100,7 @@ cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"
 - A value runs to the end of its step. Quote it (`"..."` or `'...'`) to keep
   a `;` or a line break in it, or to add `gone` or a timeout after it:
   `wait e3 = "Done" 5s`.
-- Options are lines that are not steps: `app BenchLab` (the app to read),
+- Options are lines that are not steps: `app BenchLab` (the app to read; after a step, the app the next steps act in),
   `shot` (a screenshot at the end), `ondialog Save` (below) and `done`.
 - At most 64 steps. A script with a mistake is refused before anything
   runs, and the error names the step.

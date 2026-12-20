@@ -132,6 +132,33 @@ describe("cua_batch scripts", () => {
 		expect(parsed.steps).toHaveLength(64);
 	});
 
+	it.each([
+		{
+			case: "an app line after a step",
+			script: "app Mail; press e1; app Calc; type x",
+			steps: [
+				{ do: "ax_act", id: "e1", action: "press" },
+				{ do: "app", app: "Calc" },
+				{ do: "type", text: "x" },
+			],
+			screenshot: undefined,
+		},
+		{
+			case: "only an app and a shot line",
+			script: "app Calc; shot",
+			steps: [{ do: "app", app: "Calc" }],
+			screenshot: true,
+		},
+	])(
+		"#given $case #when the script is parsed #then the steps from there act in that app",
+		({ script, steps, screenshot }) => {
+			// when
+			const parsed = parseScript(script);
+			// then
+			expect({ steps: parsed.steps, screenshot: parsed.screenshot }).toEqual({ steps, screenshot });
+		},
+	);
+
 	it("#given a value led by an apostrophe that no quote closes before a step ends #when the script is parsed #then the apostrophe is typed as text and each step stays its own", () => {
 		// given
 		const script = "type '11:00; key Tab; type '12:00";
@@ -160,7 +187,7 @@ describe("cua_batch scripts", () => {
 		{ case: "a name whose quote is not closed", script: 'press "Save' },
 		{ case: "an empty name in a reorder", script: "reorder e2 Apple,,Pear" },
 		{ case: "app given twice", script: "app A; app B; press e2" },
-		{ case: "only option lines", script: "app BenchLab; shot" },
+		{ case: "only a shot line", script: "shot" },
 		{ case: "65 steps", script: Array.from({ length: 65 }, () => "press e2").join("; ") },
 	])("#given $case #when the script is parsed #then it is refused", ({ script }) => {
 		// when

@@ -216,7 +216,7 @@ Give the steps as `script` or as `steps`, not both. A script has one step per li
 | `expect e3 = Ada`, `expect "Error" gone` | `expect` |
 | `click 120,340 right x2 cmd+shift`, `move 50,50`, `drag 10,10 200,200`, `scroll 400,300 -5` or `scroll 400,300 3,0` | `click`, `move`, `drag`, `scroll` (`dy`, or `dx,dy`) |
 | `type hello world`, `key cmd+s`, `key Tab Return` | `type`, `key` (one chord, or several) |
-| `app BenchLab`, `shot`, `ondialog Save, "Don't Save"`, `done Saved the form` | the options `app`, `screenshot: true`, `onDialog`, `done`; not steps |
+| `app BenchLab`, `shot`, `ondialog Save, "Don't Save"`, `done Saved the form` | the options `app`, `screenshot: true`, `onDialog`, `done`; not steps, except an `app` line after a step, which makes the steps after it act in that app (in front, it comes to the front) |
 
 An element is an id (`e12`), a name in quotes (`"Don't Save"`), or a role and a name (`button "OK"`, the role in lower case or starting with `AX`); waits and checks also take a role alone (`wait sheet`). A value runs to the end of its step unless it is quoted (`"..."` or `'...'`, with `\n`, `\t`, `\"` and `\\` escapes), which also keeps a `;` or a line break in it. An option is given once, in the script or as a parameter. A script with a mistake is refused before anything runs, naming the step: an unknown step, a name without quotes, a missing value or point, a timeout over 15 s, a name whose quote is not closed, more than 64 steps. A quote that nothing closes before a space, a comma, a paren or the step's end is text, so `type '11:00` types the apostrophe.
 

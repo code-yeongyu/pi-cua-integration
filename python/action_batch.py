@@ -20,7 +20,7 @@ from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
 from .ax_api import AppNotFoundError, AxCallError, AxUnavailableError, NoWindowError
 from .ax_session import AxSession, Snapshot
 from .batch_dialogs import Dialog, Watch
-from .batch_steps import ACTIONS, AxAct, Expect, Input, Pause, Plan, Reorder, Step, WaitFor, WaitScreen, named, planned
+from .batch_steps import ACTIONS, AxAct, Expect, Input, Pause, Plan, Reorder, Step, UseApp, WaitFor, WaitScreen, named, planned
 from .host_input import BackgroundRefusal, HostInput
 from .skylight import SkylightUnavailableError
 from .input_actions import Kind, assert_never
@@ -114,6 +114,14 @@ async def run(plan: Plan, host: Host) -> Outcome:
 				case Pause(ms=ms):
 					waited = await _pause(host, base, ms)
 					entry["detail"] = f"waited {round(waited.elapsed_ms)} ms for the screen ({waited.outcome})"
+				case UseApp(app=app):
+					host = replace(host, app=app)
+					front = None if host.desk is None else await host.desk.ready_app(app)
+					entry["detail"] = f"Acting in {app} from here." + (f" {front}" if front else "")
+					if watch is not None:
+						watch = Watch(host.session, app, plan.rule, host.clock)
+						if not await watch.start(planned(plan.steps[index + 1 :])):
+							watch = None
 				case unreachable:
 					assert_never(unreachable)
 		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - a failed step ends the batch and is reported in its log
@@ -165,7 +173,7 @@ async def _front(host: Host, step: Step) -> str | None:
 			return None if point is None else await host.desk.ready_at(kind, point)
 		case AxAct() | Reorder():
 			return await host.desk.ready_app(host.app)
-		case WaitFor() | WaitScreen() | Expect() | Pause():
+		case WaitFor() | WaitScreen() | Expect() | Pause() | UseApp():
 			return None
 		case unreachable:
 			assert_never(unreachable)
@@ -178,7 +186,7 @@ def _acts(step: Step) -> bool:
 			return kind not in QUIET
 		case AxAct() | Reorder():
 			return True
-		case WaitFor() | WaitScreen() | Expect() | Pause():
+		case WaitFor() | WaitScreen() | Expect() | Pause() | UseApp():
 			return False
 		case unreachable:
 			assert_never(unreachable)

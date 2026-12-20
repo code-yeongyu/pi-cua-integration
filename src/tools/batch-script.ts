@@ -92,6 +92,11 @@ export function parseScript(source: string): Script {
 				steps.push(...line.steps);
 				break;
 			case "app":
+				// Before any step it is the batch's app; after one, the steps that follow act in it.
+				if (steps.length > 0) {
+					steps.push({ do: "app", app: line.app });
+					break;
+				}
 				if (app !== undefined) throw twice("app");
 				app = line.app;
 				break;
@@ -109,6 +114,10 @@ export function parseScript(source: string): Script {
 			default:
 				return unreachable(line);
 		}
+	}
+	if (steps.length === 0 && app !== undefined) {
+		// Only options, as `app Mail; shot`: bring the app up and look.
+		steps.push({ do: "app", app });
 	}
 	if (steps.length === 0 || steps.length > MAX_STEPS) {
 		throw new CuaScriptError(`A script runs 1 to ${MAX_STEPS} steps; this one has ${steps.length}. Nothing was run.`);

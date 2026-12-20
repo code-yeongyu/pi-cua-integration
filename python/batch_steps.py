@@ -77,7 +77,14 @@ def named(selector: ax_tree.Selector, element_id: str | None) -> str:
 	return element_id if selector.value is None else f"{element_id} ={ax_tree.quote(selector.value)}"
 
 
-Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect | Pause
+@dataclass(frozen=True, slots=True)
+class UseApp:
+	"""Act in another app from this step on: its window is read and, in front, it comes to the front."""
+
+	app: str
+
+
+Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect | Pause | UseApp
 ACTIONS: Final = (Input, AxAct, Reorder)
 
 
@@ -86,7 +93,7 @@ def planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
 	for."""
 	for step in following:
 		match step:
-			case Pause():
+			case Pause() | UseApp():
 				continue
 			case (
 				AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector))
@@ -128,7 +135,7 @@ def _names(step: Step, element_id: str, node: ax_tree.Node) -> bool:
 			return target == element_id if isinstance(target, str) else _named(target, node)
 		case WaitFor(selector=selector, element_id=checked) | Expect(selector=selector, element_id=checked):
 			return checked == element_id or _named(selector, node)
-		case Input() | WaitScreen() | Pause():
+		case Input() | WaitScreen() | Pause() | UseApp():
 			return False
 		case unreachable:
 			assert_never(unreachable)
@@ -183,6 +190,13 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 				return Expect(selector, raw.get("gone") is True, element_id)
 			case "pause":
 				return Pause(_milliseconds(raw, "ms"), raw.get("rest") is True)
+			case "app" if on_host:
+				app = text_param(raw.get("app"))
+				if app is None:
+					raise ValueError("app needs the app's name.")
+				return UseApp(app)
+			case "app":
+				raise AxUnavailableError(f"Step {index + 1} (app) acts in a named app, which only the macOS host has.")
 			case _:
 				raise ValueError(f"unknown step {kind!r}.")
 	except (ValueError, TypeError) as error:
