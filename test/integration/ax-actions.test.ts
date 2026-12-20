@@ -29,6 +29,34 @@ run(test_daemon.handle_ui_tree(localhost))
 		});
 	});
 
+	it.each([
+		{ takes: true, detail: 'Pressed AXRadioButton "Summary".' },
+		{
+			takes: false,
+			detail:
+				'Pressed AXRadioButton "Summary", but it did not become selected; the app ignores the press, so click it instead.',
+		},
+	])(
+		"#given a tab listed as a radio button that takes a press: $takes #when it is pressed #then the step says whether it became selected",
+		async ({ takes, detail }) => {
+			// given
+			const source = `${ACT}
+tab = El("AXRadioButton", AXTitle="Summary", AXValue=0, AXPosition=(100.0, 400.0), AXSize=(80.0, 20.0))
+if ${takes ? "True" : "False"}:
+	tab.on_press = lambda: tab.attributes.__setitem__("AXValue", 1)
+group.children.append(tab)
+run(test_daemon.handle_ui_tree(localhost))
+result = act({"name": "Summary", "role": "AXRadioButton", "action": "press"})
+`;
+			// when
+			const result = await runPythonSnippet(
+				`${source}print(json.dumps([[step["ok"], step.get("detail")] for step in result["steps"]]))\n`,
+			);
+			// then
+			expect(result).toEqual([[true, detail]]);
+		},
+	);
+
 	it("#given an id whose element was renamed since the tree #when it is pressed #then nothing is pressed and the step fails naming the id", async () => {
 		// given
 		const source = `${ACT}

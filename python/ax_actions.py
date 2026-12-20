@@ -67,6 +67,9 @@ def perform(api: Api, node: ax_tree.Node, request: ActRequest, waiting: Waiting 
 	match request.action:
 		case "press":
 			api.perform(node.element, "AXPress")
+			if node.role == "AXRadioButton" and not _on(api.read(node.element, ("AXValue",)).get("AXValue")):
+				# Some apps (a spreadsheet's sheet tabs) list tabs as radio buttons that ignore AXPress.
+				return f"Pressed {shown}, but it did not become selected; the app ignores the press, so click it instead."
 			return f"Pressed {shown}."
 		case "show_menu":
 			api.perform(node.element, "AXShowMenu")
@@ -86,6 +89,10 @@ def perform(api: Api, node: ax_tree.Node, request: ActRequest, waiting: Waiting 
 			return _select(api, node)
 		case unreachable:
 			assert_never(unreachable)
+
+
+def _on(value: Any) -> bool:
+	return str(value).strip().lower() in ON
 
 
 def _select(api: Api, node: ax_tree.Node) -> str:
