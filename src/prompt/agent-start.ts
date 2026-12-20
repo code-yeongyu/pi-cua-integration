@@ -36,7 +36,8 @@ const REPLY_LINE =
 type StartContent = NonNullable<BeforeAgentStartEventResult["message"]>["content"];
 
 export type AgentStartHandler = (
-	event: Pick<BeforeAgentStartEvent, "prompt" | "systemPrompt">,
+	event: Pick<BeforeAgentStartEvent, "systemPrompt"> &
+		({ prompt: string; messageType?: "user" } | { messageType: "custom" }),
 ) => Promise<BeforeAgentStartEventResult | undefined>;
 
 export interface AgentStartOptions {
@@ -79,6 +80,8 @@ export function createAgentStartHandler(options: AgentStartOptions): AgentStartH
 			`</${CUA_SECTION_TAG}>`,
 		].join("\n");
 	return async (event) => {
+		// Idle custom turns have no user prompt. Older Pi user events have no messageType.
+		if (event.messageType === "custom") return undefined;
 		const active = options.activeTools();
 		if (!active.includes("cua_batch")) return undefined;
 		const screenOnly = !active.some((name) => OFF_SCREEN_TOOLS.has(name));

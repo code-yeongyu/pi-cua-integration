@@ -62,7 +62,7 @@ export function createClickTool(manager: SandboxManager, client: CuaClient, guar
 					// A click that may end the run is a one-step batch, whose end done is checked against.
 					const result = await client.batch(target, { steps: [{ do: "click", ...click }], screenshot: true });
 					const outcome = result.steps[0];
-					if (outcome === undefined || !outcome.ok) {
+					if (!outcome?.ok) {
 						const failure = outcome?.error ?? "The click did not run.";
 						throw new CuaStepFailedError([failure, ...observationLines(result)].join("\n"));
 					}

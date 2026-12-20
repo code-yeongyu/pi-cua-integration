@@ -19,8 +19,7 @@ import {
 
 /** A sandbox by name, or the host; background leaves the host's front app and pointer to the user (localhost.background). */
 export type Target =
-	| { readonly kind: "sandbox"; readonly name: string }
-	| { readonly kind: "localhost"; readonly background: boolean };
+	{ readonly kind: "sandbox"; readonly name: string } | { readonly kind: "localhost"; readonly background: boolean };
 
 /** A pixel in the latest screenshot. */
 export interface Point {

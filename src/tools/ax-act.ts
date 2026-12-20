@@ -6,7 +6,7 @@ import { CuaStepFailedError } from "../cua/errors.js";
 import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
-import { AxActionParam, axAction } from "./batch-steps.js";
+import { axAction, AxActionParam } from "./batch-steps.js";
 import { DoneParam, finish } from "./done.js";
 import { observationLines } from "./observation.js";
 
@@ -53,7 +53,7 @@ export function createAxActTool(manager: SandboxManager, client: CuaClient, guar
 					screenshot: params.screenshot ?? false,
 				});
 				const outcome = result.steps[0];
-				if (outcome === undefined || !outcome.ok) {
+				if (!outcome?.ok) {
 					const failure = outcome?.error ?? "The action did not run.";
 					throw new CuaStepFailedError([failure, ...observationLines(result)].join("\n"));
 				}
