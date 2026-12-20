@@ -129,7 +129,8 @@ function batchRequest(params: BatchInput): BatchRequest {
 function options(params: BatchInput, script: Omit<BatchRequest, "steps"> | undefined): Omit<BatchRequest, "steps"> {
 	return {
 		app: once("app", params.app, script?.app),
-		screenshot: once("screenshot", params.screenshot, script?.screenshot),
+		// A `shot` line asks for the screenshot outright, so it wins over a screenshot parameter left false.
+		screenshot: script?.screenshot ?? params.screenshot,
 		onDialog: once(
 			"onDialog",
 			params.onDialog ?? (params.ondialog === undefined ? undefined : { press: params.ondialog }),

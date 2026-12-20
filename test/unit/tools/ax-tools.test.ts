@@ -115,6 +115,16 @@ describe("cua_batch", () => {
 		expect(calls[0]?.params["app"]).toBe("Mail");
 	});
 
+	it("#given a shot line in the script and the screenshot parameter left false #when the batch is sent #then it runs and asks for the screenshot", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", { script: "press e1; shot", screenshot: false });
+		// then
+		expect(calls[0]?.params["screenshot"]).toBe(true);
+	});
+
 	it("#given JSON ax_act steps with short or no action names #when the batch runs #then the daemon gets each action by its full name", async () => {
 		// given
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
