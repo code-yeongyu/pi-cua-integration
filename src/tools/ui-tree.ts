@@ -16,7 +16,8 @@ export const UiTreeParams = Type.Object(
 		),
 		query: Type.Optional(
 			Type.String({
-				description: "Only list elements whose role, name, value or tooltip contains this (any case).",
+				description:
+					"Only list elements whose role, name, value or tooltip contains this (any case); their texts show whole (up to 4,000 characters), where the full tree clips each to 80.",
 			}),
 		),
 		since: Type.Optional(

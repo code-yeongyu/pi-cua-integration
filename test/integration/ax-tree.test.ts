@@ -169,6 +169,29 @@ by_tooltip = elements(run(test_daemon.handle_ui_tree({**localhost, "query": "4f7
 		]);
 	});
 
+	it("#given a message longer than a tree line shows #when the tree is read whole and then by a query on one word of it #then the whole tree clips it and says how to read it, and the query shows it whole", async () => {
+		// given
+		const source = `${AX_FAKES}
+body = "Revision 4 replaces revision 3. " + "Move the Harbor session to Thursday at 14:00 and keep the rest. " * 3 + "Signed, Ops."
+note = El("AXStaticText", AXValue=body, AXPosition=(100.0, 100.0), AXSize=(400.0, 80.0))
+test_daemon = host_daemon(FakeAx(El("AXWindow", note, AXTitle="Notes")))
+plain = run(test_daemon.handle_ui_tree({"target_kind": "localhost"}))["text"]
+queried = run(test_daemon.handle_ui_tree({"target_kind": "localhost", "query": "harbor"}))["text"]
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"plain_whole": body in plain, "plain_clipped": '..."' in plain, "plain_hint": "pass query with a word from it" in plain, "queried_whole": json.dumps(body) in queried, "queried_hint": "pass query with a word from it" in queried}))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			plain_whole: false,
+			plain_clipped: true,
+			plain_hint: true,
+			queried_whole: true,
+			queried_hint: false,
+		});
+	});
+
 	it("#given icons in nested groups and unlabelled window buttons #when the tree is read #then icons with a description or tooltip are listed, a bare icon is not, and the buttons are named by their subrole", async () => {
 		// given
 		const source = `${AX_FAKES}

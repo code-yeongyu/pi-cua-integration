@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from . import ax_ids, ax_tree, ax_walk
@@ -61,6 +61,8 @@ class Snapshot:
 	notes: tuple[str, ...]
 	placed: bool
 	hollow: int = 0
+	# The lines whose text was clipped, with that text whole: a query's matches show these.
+	whole: dict[str, str] = field(default_factory=dict)
 
 	@property
 	def sparse(self) -> bool:
@@ -114,7 +116,12 @@ class AxSession:
 		nodes = self._ids.publish(scope, walk.nodes)
 		place = _placer(geometry)
 		lines = {element_id: ax_tree.line(node, element_id, place) for element_id, node in nodes.items()}
-		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None, walk.hollow)
+		whole = {
+			element_id: full
+			for element_id, node in nodes.items()
+			if (full := ax_tree.line(node, element_id, place, ax_tree.FULL_TEXT_LIMIT)) != lines[element_id]
+		}
+		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None, walk.hollow, whole)
 
 	def answer(self, snapshot: Snapshot, *, since: int | None, query: str | None = None) -> dict[str, Any]:
 		"""Make a snapshot the latest revision, and describe it: every line, or the lines changed since a revision."""
@@ -130,7 +137,8 @@ class AxSession:
 		if query is not None:
 			head += f", {sum(map(wanted, lines))} matching {ax_tree.quote(query)}"
 		if base is None:
-			body = [line for element_id, line in lines.items() if wanted(element_id)]
+			show = lines if query is None else {**lines, **snapshot.whole}
+			body = [show[element_id] for element_id in lines if wanted(element_id)]
 			if since is not None:
 				head += f"; revision {since} is no longer kept, so all of them follow"
 		else:
@@ -141,6 +149,8 @@ class AxSession:
 			notes.append(f"Not every element was read: {'; '.join(snapshot.notes)}. Pass maxNodes (up to {MAX_NODES}).")
 		if not snapshot.placed:
 			notes.append("Coordinates are missing: no screenshot of the host could be taken.")
+		if query is None and any(element_id in snapshot.whole for element_id in lines if wanted(element_id)):
+			notes.append("A text ending in ... is longer: pass query with a word from it to read it whole.")
 		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision, "sparse": snapshot.sparse}
 
 	def resolve(self, target: str | ax_tree.Selector, app: str | None) -> ax_tree.Node:
