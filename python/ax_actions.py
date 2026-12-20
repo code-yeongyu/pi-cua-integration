@@ -135,7 +135,8 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 	menu = _poll(waiting, lambda: _child_menu(api, node.element))
 	if menu is None:
 		raise ElementError(f"Pressing {shown} opened no menu; press it, then read the tree again and press the item.")
-	items = _menu_items(api, menu)
+	# A web pop-up's menu (Chromium, Electron) shows its items before it names them.
+	items = _poll(waiting, lambda: _named_items(api, menu)) or _menu_items(api, menu)
 	wanted = ax_tree.fold(value)
 	exact = [item for item in items if ax_tree.fold(item[1]) == wanted]
 	partial = [item for item in items if wanted in ax_tree.fold(item[1])]
@@ -179,12 +180,18 @@ def _child_menu(api: Api, element: Any) -> Any | None:
 	return None
 
 
+def _named_items(api: Api, menu: Any) -> list[tuple[Any, str]]:
+	items = _menu_items(api, menu)
+	return items if any(title for _, title in items) else []
+
+
 def _menu_items(api: Api, menu: Any) -> list[tuple[Any, str]]:
 	items: list[tuple[Any, str]] = []
 	for child in api.read(menu, ("AXChildren",)).get("AXChildren", []):
-		values = api.read(child, ("AXRole", "AXTitle"))
+		values = api.read(child, ("AXRole", "AXTitle", "AXDescription", "AXValue"))
 		if values.get("AXRole") == "AXMenuItem":
-			items.append((child, " ".join(str(values.get("AXTitle", "")).split())))
+			title = next((str(values[key]) for key in ("AXTitle", "AXDescription", "AXValue") if values.get(key)), "")
+			items.append((child, " ".join(title.split())))
 	return items
 
 

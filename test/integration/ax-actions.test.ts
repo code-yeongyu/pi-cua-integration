@@ -116,6 +116,44 @@ run(test_daemon.handle_ui_tree(localhost))
 		},
 	);
 
+	it("#given a web pop-up whose menu items get their names only after the menu has been read once #when set_value picks an item #then the pick waits for the names and presses the matching item", async () => {
+		// given
+		const source = `${ACT}
+def close():
+	priority.attributes["AXValue"] = "High"
+	priority.children.clear()
+
+low, high = El("AXMenuItem"), El("AXMenuItem", on_press=close)
+menu = El("AXMenu", low, high, on_cancel=priority.children.clear)
+reads = []
+plain_read = ax.read
+
+def read(element, attributes=daemon.ax_api.ATTRIBUTES):
+	if element is menu:
+		reads.append(1)
+		if len(reads) == 2:
+			low.attributes["AXDescription"], high.attributes["AXDescription"] = "Low", "High"
+	return plain_read(element, attributes)
+
+ax.read = read
+priority.on_press = lambda: priority.children.append(menu)
+run(test_daemon.handle_ui_tree(localhost))
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps(outcome(act({"id": "e4", "action": "set_value", "value": "high"}))))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			events: [
+				["perform", "Priority", "AXPress"],
+				["perform", "High", "AXPress"],
+			],
+			ok: [true],
+			tree: ['~ [e4] AXPopUpButton "Priority" ="High" @85,146 70x12 [press,show_menu]'],
+		});
+	});
+
 	it("#given a table row that is not selected #when it is selected by id #then the table's selected rows become that row and the tree shows it selected", async () => {
 		// given
 		const source = `${TASKS}
