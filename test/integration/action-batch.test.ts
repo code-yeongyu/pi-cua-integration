@@ -357,7 +357,7 @@ print(json.dumps([base64.b64decode(shot["data_b64"]).decode(), shot["settle"], "
 		expect(result).toEqual(["look 3", "settled", false]);
 	});
 
-	it("#given a batch that presses in one app and then names another #when it runs in front #then the steps after the app step read and act in that app, and the step says so", async () => {
+	it("#given a batch that presses in one app and then names another #when it runs in front #then the steps after the app step read and act in that app, the step says so, and the next request acts there too", async () => {
 		// given
 		const source = `${TASKS}
 read_apps = []
@@ -384,6 +384,7 @@ print(json.dumps({
 	"steps": [[step["ok"], step.get("detail")] for step in result["steps"]],
 	"after_switch": read_apps[read_apps.index("Mail"):] if "Mail" in read_apps else [],
 	"before_switch": read_apps[: read_apps.index("Mail")] if "Mail" in read_apps else read_apps,
+	"next_default": test_daemon._ax.app,
 }))
 `);
 		// then
@@ -395,6 +396,7 @@ print(json.dumps({
 			],
 			after_switch: expect.arrayContaining(["Mail"]),
 			before_switch: expect.not.arrayContaining(["Mail"]),
+			next_default: "Mail",
 		});
 		expect((result as { after_switch: string[] }).after_switch.every((app) => app === "Mail")).toBe(true);
 	});

@@ -115,6 +115,8 @@ async def run(plan: Plan, host: Host) -> Outcome:
 					waited = await _pause(host, base, ms)
 					entry["detail"] = f"waited {round(waited.elapsed_ms)} ms for the screen ({waited.outcome})"
 				case UseApp(app=app):
+					# The next request's default app too, so ids the end's tree gives out are acted on where they were read.
+					host.session.app = app
 					host = replace(host, app=app)
 					front = None if host.desk is None else await host.desk.ready_app(app)
 					entry["detail"] = f"Acting in {app} from here." + (f" {front}" if front else "")
