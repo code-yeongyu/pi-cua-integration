@@ -79,7 +79,9 @@ export function parseScript(source: string): Script {
 	let screenshot: boolean | undefined;
 	let onDialog: OnDialog | undefined;
 	let done: string | true | undefined;
-	for (const [index, text] of joinedSteps(source).entries()) {
+	for (const [index, written] of joinedSteps(source).entries()) {
+		// `double click 10,20` as two words reads as double-click.
+		const text = written.replace(/^(double|triple)\s+click\b/i, "$1-click");
 		const clipped = text.length > 40 ? `${text.slice(0, 37)}...` : text;
 		const scan = new Scanner(text, `Script step ${index + 1} (${JSON.stringify(clipped)})`);
 		const line = parseLine(scan);
