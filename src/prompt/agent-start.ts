@@ -25,6 +25,11 @@ export const START_TREE_LINE =
 const BATCH_LINE = "Do each screen's work in one batch script, and write no text between tool calls.";
 const DONE_LINE =
 	"Finish in the batch that makes the final submit: end it with `wait screen; done <final reply>` when you cannot know what will confirm it, else with expect checks and done. When these instructions ask you to finish by replying DONE (or another word or status), that word is the final reply: `wait screen; done DONE`. The done line IS your final reply, so never send a separate final message after a batch that passed. If a step fails, a dialog stays open, or the end looks like another step of the task (buttons no step names came up, or much of the window changed), the run goes on and the result says why.";
+/** The cua section's line for a run that offers no shell or file tool; a run that has one never gets it. */
+export const SCREEN_ONLY_LINE =
+	"This run has no shell, file or web tool, only these screen tools: read a file, log or page by opening it in an app on screen, never by a path alone.";
+/** pi's built-in tools that reach files or a shell without the screen. */
+const OFF_SCREEN_TOOLS: ReadonlySet<string> = new Set(["bash", "read", "edit", "write", "grep", "find", "ls"]);
 const REPLY_LINE =
 	"When you end with a text reply instead of done, reply with only the final word these instructions ask for, such as DONE, and nothing else (one short line when they ask for none).";
 
@@ -59,24 +64,28 @@ export async function warmStartTree(client: CuaClient, target: Target): Promise<
 export function createAgentStartHandler(options: AgentStartOptions): AgentStartHandler {
 	const target = startTreeTarget(options.manager, options.platform);
 	const host = options.manager.mode === "localhost" && options.platform === "darwin";
-	const section = [
-		`<${CUA_SECTION_TAG}>`,
-		"Screen tasks with the cua tools:",
-		...[
-			...(target === undefined ? [] : [START_TREE_LINE]),
-			BATCH_LINE,
-			DONE_LINE,
-			REPLY_LINE,
-			...(host ? [DIALOG_ADVICE] : []),
-		].map((line) => `- ${line}`),
-		`</${CUA_SECTION_TAG}>`,
-	].join("\n");
+	const section = (screenOnly: boolean): string =>
+		[
+			`<${CUA_SECTION_TAG}>`,
+			"Screen tasks with the cua tools:",
+			...[
+				...(target === undefined ? [] : [START_TREE_LINE]),
+				...(screenOnly ? [SCREEN_ONLY_LINE] : []),
+				BATCH_LINE,
+				DONE_LINE,
+				REPLY_LINE,
+				...(host ? [DIALOG_ADVICE] : []),
+			].map((line) => `- ${line}`),
+			`</${CUA_SECTION_TAG}>`,
+		].join("\n");
 	return async (event) => {
-		if (!options.activeTools().includes("cua_batch")) return undefined;
+		const active = options.activeTools();
+		if (!active.includes("cua_batch")) return undefined;
+		const screenOnly = !active.some((name) => OFF_SCREEN_TOOLS.has(name));
 		const content = target === undefined ? undefined : await startScreen(options.client, target, event.prompt);
 		const prompt = event.systemPrompt.includes(`<${CUA_SECTION_TAG}>`)
 			? {}
-			: { systemPrompt: `${event.systemPrompt}\n\n${section}` };
+			: { systemPrompt: `${event.systemPrompt}\n\n${section(screenOnly)}` };
 		const message =
 			content === undefined ? {} : { message: { customType: START_TREE_TYPE, content, display: false } };
 		return { ...prompt, ...message };

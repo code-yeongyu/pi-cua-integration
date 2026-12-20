@@ -7,6 +7,7 @@ import { CuaDaemonExitError, CuaDaemonRequestTimeoutError, CuaDaemonRpcError } f
 import {
 	CUA_SECTION_TAG,
 	createAgentStartHandler,
+	SCREEN_ONLY_LINE,
 	START_TREE_LINE,
 	START_TREE_TYPE,
 	startTreeTarget,
@@ -159,6 +160,25 @@ describe("before_agent_start", () => {
 		const starting = start({ prompt: PROMPT, systemPrompt: SYSTEM });
 		// then
 		await expect(starting).rejects.toBeInstanceOf(Error);
+	});
+
+	it("#given a run with only screen tools and one that also has a shell #when each starts #then only the screen-only run is told to open files on screen, and the sections are otherwise the same", async () => {
+		// given
+		const screenOnly = setup({ config: { mode: "local" }, answer: () => TREE });
+		const withShell = setup({
+			config: { mode: "local" },
+			answer: () => TREE,
+			active: ["cua_ui_tree", "cua_batch", "bash"],
+		});
+		// when
+		const only = await screenOnly.start({ prompt: PROMPT, systemPrompt: SYSTEM });
+		const shell = await withShell.start({ prompt: PROMPT, systemPrompt: SYSTEM });
+		// then
+		const lines = (prompt: string | undefined) => prompt?.split("\n") ?? [];
+		expect(lines(only?.systemPrompt)).toContain(`- ${SCREEN_ONLY_LINE}`);
+		expect(lines(shell?.systemPrompt)).toEqual(
+			lines(only?.systemPrompt).filter((line) => line !== `- ${SCREEN_ONLY_LINE}`),
+		);
 	});
 
 	it("#given a system prompt that already carries the cua section #when the next run starts #then the section is not added again", async () => {
