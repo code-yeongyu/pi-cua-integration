@@ -259,7 +259,8 @@ function click(scan: Scanner, times?: number): BatchStep {
 	while (!scan.atEnd()) {
 		const word = scan.token().toLowerCase();
 		const pressed = lookup(BUTTONS, word);
-		const times = lookup(CLICKS, word);
+		// `clicks=2` as the JSON field reads, beside x2 and double.
+		const times = lookup(CLICKS, word.replace(/^clicks?=(\d)$/, "x$1"));
 		const held = word.split("+").map((name) => lookup(MODIFIERS, name));
 		if (pressed !== undefined && button === undefined) {
 			button = pressed;

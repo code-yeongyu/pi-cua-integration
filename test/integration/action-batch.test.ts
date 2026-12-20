@@ -86,6 +86,29 @@ print(json.dumps({
 		});
 	});
 
+	it("#given keys spelled out by name #when a batch presses them #then each is pressed as the character it names", async () => {
+		// given
+		const source = `${FORM}
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "key", "keys": ["asterisk", "cmd+plus", "Shift+Comma"]},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"]]}))
+`);
+		// then
+		expect(result).toEqual({
+			events: [
+				["key", ["*"]],
+				["key", ["cmd", "+"]],
+				["key", ["Shift", ","]],
+			],
+			ok: [true],
+		});
+	});
+
 	it("#given a button that opens a sheet a few reads later #when a batch presses it, waits for the sheet's button, presses that by name and waits for the sheet to go #then every step passes in that order", async () => {
 		// given
 		const source = `${FORM}
