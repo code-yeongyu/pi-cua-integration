@@ -57,6 +57,25 @@ result = act({"name": "Summary", "role": "AXRadioButton", "action": "press"})
 		},
 	);
 
+	it("#given a row listed as a checkbox #when a step presses it as a button by name #then the one pressable element with that name is pressed", async () => {
+		// given
+		const source = `${ACT}
+row = El("AXCheckBox", AXTitle="Freight invoice SVL-119", AXPosition=(100.0, 400.0), AXSize=(200.0, 40.0))
+group.children.append(row)
+run(test_daemon.handle_ui_tree(localhost))
+result = act({"name": "Freight invoice", "role": "button", "action": "press"})
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"events": events, "steps": [[step["ok"], step.get("detail")] for step in result["steps"]]}))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			events: [["perform", "Freight invoice SVL-119", "AXPress"]],
+			steps: [[true, 'Pressed AXCheckBox "Freight invoice SVL-119".']],
+		});
+	});
+
 	it("#given an id whose element was renamed since the tree #when it is pressed #then nothing is pressed and the step fails naming the id", async () => {
 		// given
 		const source = `${ACT}

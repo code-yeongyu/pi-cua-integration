@@ -243,7 +243,12 @@ class AxSession:
 
 	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:
 		"""The one element a selector means; an exact name match wins over names that only contain it."""
-		found = [node for node in self._walk(api, app)[1] if selector.matches(node)]
+		nodes = self._walk(api, app)[1]
+		found = [node for node in nodes if selector.matches(node)]
+		if not found and selector.name is not None and ax_tree.fold(selector.role or "").removeprefix("ax") == "button":
+			# What looks like a button on screen may be listed as another pressable role (a mail row as a checkbox).
+			named = ax_tree.Selector(name=selector.name, value=selector.value)
+			found = [node for node in nodes if named.matches(node) and "press" in node.actions]
 		exact = [node for node in found if selector.name is not None and ax_tree.fold(node.name) == ax_tree.fold(selector.name)]
 		chosen = exact if len(exact) == 1 else found
 		if len(chosen) == 1:
