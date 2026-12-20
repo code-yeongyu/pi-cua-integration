@@ -154,16 +154,16 @@ class AxSession:
 			notes.append("A text ending in ... is longer: pass query with a word from it to read it whole.")
 		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision, "sparse": snapshot.sparse}
 
-	def resolve(self, target: str | ax_tree.Selector, app: str | None) -> ax_tree.Node:
+	def resolve(self, target: str | ax_tree.Selector, app: str | None, action: str | None = None) -> ax_tree.Node:
 		"""The element an action means, read now: the one an id names if it still has its role and name, or the one
-		match."""
+		match (of several, the one that takes the action, as a field beside its label takes a value)."""
 		api = self.api
 		with api.pool():
 			match target:
 				case str() as element_id:
 					return self._listed_node(api, element_id, app)
 				case ax_tree.Selector() as selector:
-					return self._only_match(api, selector, app)
+					return self._only_match(api, selector, app, action)
 
 	def find(
 		self, selector: ax_tree.Selector, app: str | None, element_id: str | None = None, *, itself: bool = False
@@ -242,7 +242,9 @@ class AxSession:
 			raise ElementError(f"{element_id} was {was} but is now {ax_tree.label(node)}; read the tree again.")
 		return node
 
-	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:
+	def _only_match(
+		self, api: Api, selector: ax_tree.Selector, app: str | None, action: str | None = None
+	) -> ax_tree.Node:
 		"""The one element a selector means; an exact name match wins over names that only contain it."""
 		name = selector.name
 		# A window's own close, minimize and zoom buttons answer to a name only when it is theirs exactly: `press
@@ -259,6 +261,9 @@ class AxSession:
 			found = [node for node in nodes if named.matches(node) and "press" in node.actions]
 		exact = [node for node in found if selector.name is not None and ax_tree.fold(node.name) == ax_tree.fold(selector.name)]
 		chosen = exact if len(exact) == 1 else found
+		taking = [node for node in chosen if action in node.actions]
+		if len(chosen) > 1 and len(taking) == 1:
+			return taking[0]
 		if len(chosen) == 1:
 			return chosen[0]
 		if not chosen:

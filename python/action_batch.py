@@ -218,7 +218,7 @@ async def _look(host: Host, *, steady: bool) -> Look:
 
 
 def _act(host: Host, request: ax_actions.ActRequest) -> str:
-	node = host.session.resolve(request.target, host.app)
+	node = host.session.resolve(request.target, host.app, request.action)
 	api = host.session.api
 	with api.pool():
 		return ax_actions.perform(api, node, request)

@@ -57,6 +57,26 @@ result = act({"name": "Summary", "role": "AXRadioButton", "action": "press"})
 		},
 	);
 
+	it("#given a label and a field with the same name #when a step sets a value by that name #then the field takes it", async () => {
+		// given
+		const source = `${ACT}
+label = El("AXStaticText", AXValue="Conflict ID", AXPosition=(100.0, 400.0), AXSize=(80.0, 20.0))
+field = El("AXTextField", AXTitle="Conflict ID", AXValue="", AXPosition=(200.0, 400.0), AXSize=(120.0, 20.0))
+group.children.extend([label, field])
+run(test_daemon.handle_ui_tree(localhost))
+result = act({"name": "Conflict ID", "action": "set_value", "value": "LHP-C17"})
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"steps": [[step["ok"], step.get("detail")] for step in result["steps"]], "value": field.attributes["AXValue"]}))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			steps: [[true, expect.stringContaining('AXTextField "Conflict ID"')]],
+			value: "LHP-C17",
+		});
+	});
+
 	it("#given only a window's close button whose name contains Close #when a step presses button Close #then nothing is pressed and the step fails, so the window stays open", async () => {
 		// given
 		const source = `${ACT}
