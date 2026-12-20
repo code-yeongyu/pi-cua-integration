@@ -17,7 +17,6 @@ import {
 	startTreeTarget,
 	warmStartTree,
 } from "./prompt/agent-start.js";
-import { keepLatestScreenshots } from "./prompt/screenshots.js";
 import { SandboxManager } from "./sandbox/manager.js";
 import { resolveMode } from "./sandbox/mode.js";
 import { getSkillPaths, getSkillRoot } from "./skills/paths.js";
@@ -50,11 +49,6 @@ export default function piCuaIntegrationExtension(pi: ExtensionAPI): void {
 	const guard = new ActionGuard();
 	pi.on("turn_start", () => {
 		guard.reset();
-	});
-
-	pi.on("context", (event) => {
-		const messages = keepLatestScreenshots(event.messages);
-		return messages === event.messages ? undefined : { messages: [...messages] };
 	});
 
 	pi.on("resources_discover", async () => {
