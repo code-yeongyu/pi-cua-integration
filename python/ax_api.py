@@ -293,12 +293,14 @@ class MacAccessibility:
 		return None
 
 	def pid(self, app: str) -> int:
-		"""The pid of the one app with a window named app (exactly, else the one name containing it, in any case)."""
+		"""The pid of the one app with a window named app (exactly, else the one name containing it, else the one name
+		app contains, as 'LibreOffice' for 'LibreOffice Calc', in any case)."""
 		owners = self.apps()
 		wanted = app.casefold()
 		for matches in (
 			{pid for owner, pid in owners.items() if owner.casefold() == wanted},
 			{pid for owner, pid in owners.items() if wanted in owner.casefold()},
+			{pid for owner, pid in owners.items() if owner and owner.casefold() in wanted},
 		):
 			if len(matches) == 1:
 				return matches.pop()
