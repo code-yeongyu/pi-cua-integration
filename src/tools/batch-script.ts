@@ -81,7 +81,7 @@ export function parseScript(source: string): Script {
 	let done: string | true | undefined;
 	for (const [index, written] of joinedSteps(source).entries()) {
 		// `double click 10,20` as two words reads as double-click.
-		const text = written.replace(/^(double|triple)\s+click\b/i, "$1-click");
+		const text = written.replace(/^(double|triple)(?:\s+|_)click\b/i, "$1-click");
 		const clipped = text.length > 40 ? `${text.slice(0, 37)}...` : text;
 		const scan = new Scanner(text, `Script step ${index + 1} (${JSON.stringify(clipped)})`);
 		const line = parseLine(scan);
@@ -290,11 +290,19 @@ function scroll(scan: Scanner): BatchStep {
 	if (by !== undefined) {
 		return scan.end({ do: "scroll", ...at, dx: by.x, dy: by.y });
 	}
-	const dy = scan.token();
-	if (!NUMBER.test(dy)) {
-		throw scan.error("scroll needs an amount after the point: dy (negative is down) or dx,dy, as in scroll 1,2 -5.");
+	const amounts: { dx?: number; dy?: number } = {};
+	while (!scan.atEnd() || Object.keys(amounts).length === 0) {
+		// A bare amount is dy; `dx=10` and `dy=-5` name theirs, as the JSON fields do.
+		const word = scan.atEnd() ? "" : scan.token();
+		const [, axis = "dy", amount = word] = /^(dx|dy)=(.*)$/i.exec(word) ?? [];
+		if (!NUMBER.test(amount)) {
+			throw scan.error(
+				"scroll needs an amount after the point: dy (negative is down) or dx,dy, as in scroll 1,2 -5.",
+			);
+		}
+		amounts[axis.toLowerCase() === "dx" ? "dx" : "dy"] = Number(amount);
 	}
-	return scan.end({ do: "scroll", ...at, dy: Number(dy) });
+	return { do: "scroll", ...at, ...amounts };
 }
 
 function key(scan: Scanner): BatchStep {

@@ -53,6 +53,8 @@ describe("cua_batch scripts", () => {
 		},
 		{ script: "click 504,185 clicks=2", step: { do: "click", x: 504, y: 185, clicks: 2 } },
 		{ script: "double click 505,185", step: { do: "click", x: 505, y: 185, clicks: 2 } },
+		{ script: "double_click 504,185", step: { do: "click", x: 504, y: 185, clicks: 2 } },
+		{ script: "scroll 600,350 dx=10", step: { do: "scroll", x: 600, y: 350, dx: 10 } },
 		{ script: "move 50 50", step: { do: "move", x: 50, y: 50 } },
 		{ script: "drag 10,10 to 200,200", step: { do: "drag", from: { x: 10, y: 10 }, to: { x: 200, y: 200 } } },
 		{ script: "scroll 400,300 -5", step: { do: "scroll", x: 400, y: 300, dy: -5 } },
