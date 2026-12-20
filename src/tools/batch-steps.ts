@@ -9,11 +9,13 @@ const strict = { additionalProperties: false };
 const name = Type.Optional(Type.String({ description: "Text the element's name contains (any case)." }));
 const role = Type.Optional(Type.String({ description: "Accessibility role, e.g. AXButton (the AX is optional)." }));
 const value = Type.Optional(
-	Type.String({ description: "The element's exact value as cua_ui_tree shows it: text without quotes, on or off." }),
+	Type.String({
+		description: "The element's exact value as the accessibility tree shows it: text without quotes, on or off.",
+	}),
 );
 const gone = Type.Optional(Type.Boolean({ description: "Look for no element matching instead." }));
 const checkedId = Type.Optional(
-	Type.String({ description: "Element id from the latest cua_ui_tree, instead of name and role." }),
+	Type.String({ description: "Element id from the latest accessibility tree, instead of name and role." }),
 );
 
 export const AxActionParam = Type.Union(
@@ -85,7 +87,7 @@ export const BatchStepParam = Type.Union([
 		{
 			do: Type.Literal("ax_act"),
 			id: Type.Optional(
-				Type.String({ description: "Element id from the latest cua_ui_tree; or give name and role." }),
+				Type.String({ description: "Element id from the latest accessibility tree; or give name and role." }),
 			),
 			name,
 			role,
@@ -100,7 +102,7 @@ export const BatchStepParam = Type.Union([
 			id: Type.Optional(
 				Type.String({
 					description:
-						"The list's id (AXTable, AXOutline or AXList) from the latest cua_ui_tree; or give name and role.",
+						"The list's id (AXTable, AXOutline or AXList) from the latest accessibility tree; or give name and role.",
 				}),
 			),
 			name,
@@ -109,7 +111,7 @@ export const BatchStepParam = Type.Union([
 				minItems: 1,
 				maxItems: 200,
 				description:
-					"Row names top to bottom as cua_ui_tree shows them; rows not named keep their order below the named ones.",
+					"Row names top to bottom as the accessibility tree shows them; rows not named keep their order below the named ones.",
 			}),
 		},
 		strict,
@@ -132,6 +134,31 @@ export const BatchStepParam = Type.Union([
 		strict,
 	),
 	Type.Object({ do: Type.Literal("expect"), id: checkedId, name, role, value, gone }, strict),
+	Type.Object(
+		{
+			do: Type.Literal("pause"),
+			ms: Type.Integer({
+				minimum: 0,
+				maximum: 15_000,
+				description:
+					"At most this many milliseconds: the wait ends once the screen changed after the last action and holds still.",
+			}),
+			rest: Type.Optional(
+				Type.Boolean({ description: "Hold still all of ms instead, as a tooltip needs after a move." }),
+			),
+		},
+		strict,
+	),
+	Type.Object(
+		{
+			do: Type.Literal("app"),
+			app: Type.String({
+				description:
+					"Act in this app from this step on (macOS host): its window is read, and it comes to the front unless localhost.background is set.",
+			}),
+		},
+		strict,
+	),
 ]);
 
 /** A JSON step as the daemon takes it: an ax_act's action by its full name. */
@@ -166,6 +193,10 @@ export function describeStep(step: BatchStep): string {
 				: `wait for ${describeElement(step)}${step.gone === true ? " to go" : ""}`;
 		case "expect":
 			return `expect ${step.gone === true ? "no " : ""}${describeElement(step)}`;
+		case "pause":
+			return step.rest === true ? `rest ${step.ms} ms` : `wait at most ${step.ms} ms for the screen`;
+		case "app":
+			return `act in ${step.app}`;
 		default:
 			return unreachable(step);
 	}

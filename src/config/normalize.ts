@@ -28,7 +28,7 @@ export interface ResolvedCloudConfig {
 
 export interface ResolvedLocalhostConfig {
 	readonly confirmDestructive: boolean;
-	/** Leave the front to the user: input never activates an app first. */
+	/** Leave the front app and the pointer to the user: host input goes to windows in the background (the default). */
 	readonly background: boolean;
 	/** Start each run with the accessibility tree of the window its prompt is about (macOS host). */
 	readonly observeOnStart: boolean;
@@ -84,8 +84,8 @@ export function normalizeConfig(input: CuaConfig | undefined): ResolvedCuaConfig
 
 	const localhost: ResolvedLocalhostConfig = {
 		confirmDestructive: input?.localhost?.confirmDestructive ?? true,
-		background: input?.localhost?.background ?? false,
-		observeOnStart: input?.localhost?.observeOnStart ?? mode === "localhost",
+		background: input?.localhost?.background ?? true,
+		observeOnStart: input?.localhost?.observeOnStart ?? false,
 	};
 
 	const python: ResolvedPythonConfig = {

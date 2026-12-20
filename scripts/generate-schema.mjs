@@ -51,11 +51,17 @@ const localhostConfig = {
 	additionalProperties: false,
 	properties: {
 		confirmDestructive: { type: "boolean", default: true },
-		background: { type: "boolean", default: false },
+		background: {
+			type: "boolean",
+			default: true,
+			description:
+				"Leave the front app and the pointer to the user: on a macOS host input goes to app windows in the background, a hover borrows the pointer for a moment and puts it back, and nothing goes to the app in front. False lets input bring its app to the front and move the pointer.",
+		},
 		observeOnStart: {
 			type: "boolean",
+			default: false,
 			description:
-				"Start each run on a macOS host with the accessibility tree of the app the prompt names (else the frontmost window). Default true in localhost mode.",
+				"Start each run on a macOS host with the accessibility tree of the app the prompt names (else the frontmost window). With background false the named app comes to the front first, so use it then on a desktop nobody is using, such as a test VM.",
 		},
 	},
 };

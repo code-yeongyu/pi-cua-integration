@@ -23,7 +23,7 @@ export function actionResult(summary: string, after: AfterAction): AgentToolResu
 			return textResult(done);
 		case "screenshot-failed":
 			return textResult(
-				`${done} The screenshot after it failed (${after.error}); call cua_screenshot to see the screen.`,
+				`${done} The screenshot after it failed (${after.error}); take a screenshot to see the screen.`,
 			);
 		case "screenshot":
 			return multiContentResult(after.screenshot, `${done} ${describeSettle(after.screenshot)}`);

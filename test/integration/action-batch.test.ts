@@ -23,6 +23,26 @@ allow.on_press = answered
 run(test_daemon.handle_ui_tree(localhost))
 `;
 const ASKS = "\u201cBenchLab\u201d would like to access your Photos.";
+/**
+ * A BenchLab sign-up page in an 800x600-point window, 400x300 pixels of the 1280x831 screenshot: 50x38 of its 160x104
+ * grey cells. `window_screen(left, top, right, bottom)` is a look whose cells in that box changed.
+ */
+const SIGN_UP = `${AX_FAKES}
+email = El("AXTextField", AXDescription="Email address", AXValue="", AXPosition=(100.0, 150.0), AXSize=(300.0, 24.0))
+sign_up = El("AXButton", AXTitle="Sign up", AXPosition=(100.0, 250.0), AXSize=(120.0, 30.0))
+status = El("AXStaticText", AXDescription="Status", AXValue="", AXPosition=(100.0, 500.0), AXSize=(400.0, 20.0))
+page = El("AXGroup", email, sign_up, status, AXDescription="Northwind Weekly page", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+window = El("AXWindow", page, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+ax = FakeAx(window)
+localhost = {"target_kind": "localhost"}
+
+def window_screen(left=0, top=0, right=0, bottom=0):
+	cells = bytearray([100]) * (160 * 104)
+	for row in range(top, bottom):
+		for column in range(left, right):
+			cells[row * 160 + column] = 200
+	return bytes(cells)
+`;
 /** The form with a Close button that asks whether to save the changes first. */
 const SAVE_SHEET = `${FORM}
 close = El("AXButton", AXTitle="Close", AXPosition=(400.0, 320.0), AXSize=(80.0, 24.0))
@@ -63,6 +83,29 @@ print(json.dumps({
 			],
 			ok: [true, true, false],
 			observed: ["tree"],
+		});
+	});
+
+	it("#given keys spelled out by name #when a batch presses them #then each is pressed as the character it names", async () => {
+		// given
+		const source = `${FORM}
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "key", "keys": ["asterisk", "cmd+plus", "Shift+Comma"]},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"]]}))
+`);
+		// then
+		expect(result).toEqual({
+			events: [
+				["key", ["*"]],
+				["key", ["cmd", "+"]],
+				["key", ["Shift", ","]],
+			],
+			ok: [true],
 		});
 	});
 
@@ -195,13 +238,13 @@ print(json.dumps({"pressed": [event[1] for event in events], "answers": [len(ste
 		{
 			background: true,
 			events: [
-				["click", 21, 41],
+				["sky click", 7001, [21, 41], "left", 1, 0],
 				["perform", "Remember me", "AXPress"],
 			],
 			front: [null, null],
 		},
 	])(
-		"#given another app in front and background $background #when a batch clicks in BenchLab's window and presses one of its controls #then BenchLab comes to the front once, before the click, only when not in the background",
+		"#given another app in front and background $background #when a batch clicks in BenchLab's window and presses one of its controls #then BenchLab comes to the front once, before the click, only when not in the background, where the click goes to its window through SkyLight",
 		async ({ background, events, front }) => {
 			// given
 			const source = `${FORM}
@@ -281,15 +324,21 @@ result = run(test_daemon.${request})
 			raised: "ValueError",
 		},
 		{
-			case: "33 steps",
+			case: "65 steps",
 			target: '{"target_kind": "localhost"}',
-			steps: '[{"do": "type", "text": "a"}] * 33',
+			steps: '[{"do": "type", "text": "a"}] * 65',
 			raised: "ValueError",
 		},
 		{
 			case: "a check that names an element both by id and by name",
 			target: '{"target_kind": "localhost"}',
 			steps: '[{"do": "type", "text": "a"}, {"do": "expect", "id": "e2", "name": "Name"}]',
+			raised: "ValueError",
+		},
+		{
+			case: "a pause over 15 s",
+			target: '{"target_kind": "localhost"}',
+			steps: '[{"do": "type", "text": "a"}, {"do": "pause", "ms": 15001}]',
 			raised: "ValueError",
 		},
 		{
@@ -317,7 +366,7 @@ result = run(test_daemon.handle_batch({**${target}, "steps": ${steps}}))
 		const source = `${AX_FAKES}
 import base64
 test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=[screen(), screen((1, 2, 3)), screen((1, 2, 3))])
-result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
 	{"do": "click", "x": 10, "y": 20},
 	{"do": "type", "text": "Ada"},
 ]}))
@@ -331,12 +380,74 @@ print(json.dumps([base64.b64decode(shot["data_b64"]).decode(), shot["settle"], "
 		expect(result).toEqual(["look 3", "settled", false]);
 	});
 
+	it("#given a batch that presses in one app and then names another #when it runs in front #then the steps after the app step read and act in that app, the step says so, and the next request acts there too", async () => {
+		// given
+		const source = `${TASKS}
+read_apps = []
+plain_scope = ax.scope
+
+def scope(app):
+	read_apps.append(app)
+	return plain_scope(app)
+
+ax.scope = scope
+ax.apps_with_windows["Mail"] = 7
+benchlab = {**localhost, "app": "BenchLab", "background": False}
+run(test_daemon.handle_ui_tree(benchlab))
+read_apps.clear()
+result = run(test_daemon.handle_batch({**benchlab, "steps": [
+	{"do": "ax_act", "name": "Done", "role": "button", "action": "press"},
+	{"do": "app", "app": "Mail"},
+	{"do": "expect", "name": "Status"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({
+	"steps": [[step["ok"], step.get("detail")] for step in result["steps"]],
+	"after_switch": read_apps[read_apps.index("Mail"):] if "Mail" in read_apps else [],
+	"before_switch": read_apps[: read_apps.index("Mail")] if "Mail" in read_apps else read_apps,
+	"next_default": test_daemon._ax.app,
+}))
+`);
+		// then
+		expect(result).toEqual({
+			steps: [
+				[true, 'Pressed AXButton "Done".'],
+				[true, "Acting in Mail from here."],
+				[true, 'found AXStaticText "Status"'],
+			],
+			after_switch: expect.arrayContaining(["Mail"]),
+			before_switch: expect.not.arrayContaining(["Mail"]),
+			next_default: "Mail",
+		});
+		expect((result as { after_switch: string[] }).after_switch.every((app) => app === "Mail")).toBe(true);
+	});
+
 	it.each([
-		{ background: false, activated: [["activate", 42, null]], front: "Brought BenchLab to the front first." },
-		{ background: true, activated: [], front: null },
+		{
+			background: false,
+			activated: [["activate", 42, null]],
+			drags: [
+				["down", 260, 362],
+				["up", 260, 276],
+				["down", 260, 218],
+				["up", 260, 348],
+			],
+			front: "Brought BenchLab to the front first.",
+		},
+		{
+			background: true,
+			activated: [],
+			drags: [
+				["sky drag", 7001, [260, 362], [260, 276]],
+				["sky drag", 7001, [260, 218], [260, 348]],
+			],
+			front: null,
+		},
 	])(
-		"#given a list out of order in an app that is not in front and background $background #when a batch reorders it by its rows' names, presses Done and checks the status #then the app comes to the front first only when not in the background, two drags put the rows in order, and the tree shows the new order and the status",
-		async ({ background, activated, front }) => {
+		"#given a list out of order in an app that is not in front and background $background #when a batch reorders it by its rows' names, presses Done and checks the status #then the app comes to the front first only when not in the background, two drags (through SkyLight in the background) put the rows in order, and the tree shows the new order and the status",
+		async ({ background, activated, drags, front }) => {
 			// given
 			const source = `${TASKS}
 benchlab = {**localhost, "app": "BenchLab", "background": ${background ? "True" : "False"}}
@@ -361,14 +472,7 @@ print(json.dumps({
 			// then
 			const wanted = ["Print slides", "Test projector", "Update roster", "Send invites", "Order lunch"];
 			expect(result).toEqual({
-				events: [
-					...activated,
-					["down", 260, 362],
-					["up", 260, 276],
-					["down", 260, 218],
-					["up", 260, 348],
-					["perform", "Done", "AXPress"],
-				],
+				events: [...activated, ...drags, ["perform", "Done", "AXPress"]],
 				steps: [
 					[true, `Reordered AXTable "Task list" in 2 drags; it reads ${wanted.join(", ")}.`, front],
 					[true, 'Pressed AXButton "Done".', null],
@@ -495,7 +599,7 @@ result = run(test_daemon.handle_batch({**localhost, "steps": [
 import base64
 changed = screen((5, 6))
 test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=[screen(), screen(), changed, changed])
-result = run(test_daemon.handle_batch({"target_kind": "localhost", "steps": [
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
 	{"do": "click", "x": 10, "y": 20},
 	{"do": "wait_for", "screen_change": True, "timeout_ms": 2000},
 ]}))
@@ -507,6 +611,161 @@ print(json.dumps([[step["ok"] for step in result["steps"]], base64.b64decode(sho
 `);
 		// then
 		expect(result).toEqual([[true, true], "look 4", "settled"]);
+	});
+
+	it("#given a hover followed by a 1.5 s rest #when the batch runs #then the screenshot settles only after the rest, against the look taken before the hover", async () => {
+		// given
+		const source = `${AX_FAKES}
+class HoverHost(FakeHost):
+	async def move(self, x, y):
+		events.append(["move", x, y])
+
+tooltip = screen((5, 6))
+test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=[screen(), tooltip, tooltip], host=HoverHost())
+looked = []
+plain_looker = test_daemon._looker
+
+def timed_looker(key, target, kind):
+	look = plain_looker(key, target, kind)
+
+	async def timed():
+		looked.append(round(test_daemon._clock.now() * 1000))
+		return await look()
+
+	return timed
+
+test_daemon._looker = timed_looker
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
+	{"do": "move", "x": 10, "y": 20},
+	{"do": "pause", "ms": 1500, "rest": True},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([events, [step["ok"] for step in result["steps"]], looked, result["screenshot"]["settle"]]))
+`);
+		// then
+		expect(result).toEqual([[["move", 21, 41]], [true, true], [0, 1540, 1600], "settled"]);
+	});
+
+	it.each([
+		{
+			case: "a click whose change settles at once",
+			screens: "[screen(), changed, changed]",
+			waited: [100, 100],
+			settle: "settled",
+		},
+		{ case: "a click that changes nothing", screens: "[screen()]", waited: [900, 1000], settle: "unchanged" },
+	])(
+		"#given $case and then a bare 1 s wait #when the batch runs #then the wait ends once the screen settles, takes all of its second only when nothing changes, and never fails",
+		async ({ screens, waited, settle }) => {
+			// given
+			const source = `${AX_FAKES}
+import base64
+changed = screen((5, 6))
+test_daemon = host_daemon(FakeAx(El("AXWindow")), screens=${screens})
+result = run(test_daemon.handle_batch({"target_kind": "localhost", "background": False, "steps": [
+	{"do": "click", "x": 10, "y": 20},
+	{"do": "pause", "ms": 1000},
+]}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+pause = result["steps"][1]
+print(json.dumps([pause["ok"], pause["ms"], result["screenshot"]["settle"]]))
+`);
+			// then
+			const [ok, ms, end] = result as [boolean, number, string];
+			expect([ok, end]).toEqual([true, settle]);
+			expect(ms).toBeGreaterThanOrEqual(waited[0] ?? 0);
+			expect(ms).toBeLessThanOrEqual(waited[1] ?? 0);
+		},
+	);
+
+	it("#given a press that raises a permission sheet and a pause after it #when the step after the pause presses a button of the sheet #then the sheet counts as planned for and the press goes to it", async () => {
+		// given
+		const source = `${PERMISSION}
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "name": "Next", "action": "press"},
+	{"do": "pause", "ms": 300},
+	{"do": "ax_act", "name": "Allow", "role": "button", "action": "press"},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"]], "dialog": result.get("dialog")}))
+`);
+		// then
+		expect(result).toEqual({
+			events: [
+				["perform", "Next", "AXPress"],
+				["perform", "Allow", "AXPress"],
+			],
+			ok: [true, true, true],
+			dialog: null,
+		});
+	});
+
+	it.each([
+		{
+			case: "puts a cookie banner over the form",
+			press: `page.children.append(El("AXGroup", *[El("AXButton", AXTitle=title, AXPosition=(60.0 + 240.0 * n, 400.0), AXSize=(200.0, 30.0)) for n, title in enumerate(["Accept all", "Reject non-essential", "Manage choices"])], AXDescription="We value your privacy", AXPosition=(20.0, 20.0), AXSize=(760.0, 560.0)))`,
+			after: "window_screen(2, 2, 48, 36)",
+			end: { window_change: 0.823, new_buttons: ["Accept all", "Reject non-essential", "Manage choices"] },
+		},
+		{
+			case: "signs up",
+			press: `page.children.append(El("AXStaticText", AXValue="Thanks, you are signed up.", AXPosition=(100.0, 460.0), AXSize=(240.0, 16.0))); status.attributes["AXValue"] = "Signed up"`,
+			after: "window_screen(5, 30, 20, 32)",
+			end: { window_change: 0.016, new_buttons: null },
+		},
+	])(
+		"#given a Sign up button that $case #when a batch presses it and waits for the screen #then the result says how much of the window changed, from the wait's own looks, and which buttons came up that no step names",
+		async ({ press, after, end }) => {
+			// given
+			const source = `${SIGN_UP}
+def pressed():
+	${press}
+
+sign_up.on_press = pressed
+test_daemon = host_daemon(ax, screens=[window_screen(), ${after}])
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "name": "Sign up", "action": "press"},
+	{"do": "wait_for", "screen_change": True, "timeout_ms": 2000},
+]}))
+`;
+			// when
+			const result = await runPythonSnippet(`${source}
+print(json.dumps({
+	"ok": [step["ok"] for step in result["steps"]],
+	"window_change": result.get("window_change"),
+	"new_buttons": result.get("new_buttons"),
+}))
+`);
+			// then
+			expect(result).toEqual({ ok: [true, true], ...end });
+		},
+	);
+
+	it("#given a Sign up button that brings up a Confirm sign-up button #when the batch's next step waits for that button by name #then it does not count as a button that came up unplanned", async () => {
+		// given
+		const source = `${SIGN_UP}
+confirm = El("AXButton", AXTitle="Confirm sign-up", AXPosition=(100.0, 300.0), AXSize=(160.0, 30.0))
+sign_up.on_press = lambda: page.children.append(confirm)
+test_daemon = host_daemon(ax, screens=[window_screen(), window_screen(5, 30, 20, 32)])
+run(test_daemon.handle_ui_tree(localhost))
+result = run(test_daemon.handle_batch({**localhost, "steps": [
+	{"do": "ax_act", "name": "Sign up", "action": "press"},
+	{"do": "wait_for", "name": "Confirm sign-up", "timeout_ms": 500},
+]}))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([[step["ok"] for step in result["steps"]], result.get("new_buttons")]))
+`);
+		// then
+		expect(result).toEqual([[true, true], null]);
 	});
 
 	it("#given a form read into the tree #when a batch checks its field by id, sets it, waits for the new value and checks the old one #then checks by id read the field as it is now and a miss says what it shows", async () => {
@@ -558,7 +817,7 @@ print(json.dumps([button, [[step["ok"], step.get("detail", step.get("error"))] f
 			[
 				[true, 'Pressed AXButton "Discard".'],
 				[true, "e2 is gone"],
-				[false, "ElementError: e99 is not in the latest cua_ui_tree; call cua_ui_tree again."],
+				[false, "ElementError: e99 is not in the latest accessibility tree; read the tree again."],
 			],
 		]);
 	});

@@ -67,6 +67,9 @@ def perform(api: Api, node: ax_tree.Node, request: ActRequest, waiting: Waiting 
 	match request.action:
 		case "press":
 			api.perform(node.element, "AXPress")
+			if node.role == "AXRadioButton" and not _on(api.read(node.element, ("AXValue",)).get("AXValue")):
+				# Some apps (a spreadsheet's sheet tabs) list tabs as radio buttons that ignore AXPress.
+				return f"Pressed {shown}, but it did not become selected; the app ignores the press, so click it instead."
 			return f"Pressed {shown}."
 		case "show_menu":
 			api.perform(node.element, "AXShowMenu")
@@ -86,6 +89,10 @@ def perform(api: Api, node: ax_tree.Node, request: ActRequest, waiting: Waiting 
 			return _select(api, node)
 		case unreachable:
 			assert_never(unreachable)
+
+
+def _on(value: Any) -> bool:
+	return str(value).strip().lower() in ON
 
 
 def _select(api: Api, node: ax_tree.Node) -> str:
@@ -134,8 +141,9 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 			raise
 	menu = _poll(waiting, lambda: _child_menu(api, node.element))
 	if menu is None:
-		raise ElementError(f"Pressing {shown} opened no menu; press it, then press the item from cua_ui_tree.")
-	items = _menu_items(api, menu)
+		raise ElementError(f"Pressing {shown} opened no menu; press it, then read the tree again and press the item.")
+	# A web pop-up's menu (Chromium, Electron) shows its items before it names them.
+	items = _poll(waiting, lambda: _named_items(api, menu)) or _menu_items(api, menu)
 	wanted = ax_tree.fold(value)
 	exact = [item for item in items if ax_tree.fold(item[1]) == wanted]
 	partial = [item for item in items if wanted in ax_tree.fold(item[1])]
@@ -146,6 +154,10 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 		raise ElementError(f"{shown} has no single item {ax_tree.quote(value)}; its items are {titles}.")
 	item, title = chosen[0]
 	api.perform(item, "AXPress")
+	if not _poll(waiting, lambda: _child_menu(api, node.element) is None):
+		# A web pop-up's menu (Chromium, Electron) can let a press that lands while it is still opening go by.
+		with contextlib.suppress(AxCallError):
+			api.perform(item, "AXPress")
 	return _chosen(api, node, menu, title, waiting)
 
 
@@ -179,12 +191,18 @@ def _child_menu(api: Api, element: Any) -> Any | None:
 	return None
 
 
+def _named_items(api: Api, menu: Any) -> list[tuple[Any, str]]:
+	items = _menu_items(api, menu)
+	return items if any(title for _, title in items) else []
+
+
 def _menu_items(api: Api, menu: Any) -> list[tuple[Any, str]]:
 	items: list[tuple[Any, str]] = []
 	for child in api.read(menu, ("AXChildren",)).get("AXChildren", []):
-		values = api.read(child, ("AXRole", "AXTitle"))
+		values = api.read(child, ("AXRole", "AXTitle", "AXDescription", "AXValue"))
 		if values.get("AXRole") == "AXMenuItem":
-			items.append((child, " ".join(str(values.get("AXTitle", "")).split())))
+			title = next((str(values[key]) for key in ("AXTitle", "AXDescription", "AXValue") if values.get(key)), "")
+			items.append((child, " ".join(title.split())))
 	return items
 
 

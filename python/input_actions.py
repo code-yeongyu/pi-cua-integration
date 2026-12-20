@@ -118,9 +118,53 @@ def parse_button(value: str) -> Button:
 	raise UnknownButtonError(value)
 
 
+# Punctuation keys by their spelled-out names, as in 'asterisk' or 'cmd+plus', given as the character they type.
+SPELLED: Final[dict[str, str]] = {
+	"asterisk": "*",
+	"star": "*",
+	"plus": "+",
+	"minus": "-",
+	"hyphen": "-",
+	"dash": "-",
+	"equal": "=",
+	"equals": "=",
+	"comma": ",",
+	"period": ".",
+	"dot": ".",
+	"slash": "/",
+	"backslash": "\\",
+	"semicolon": ";",
+	"colon": ":",
+	"apostrophe": "'",
+	"quote": "'",
+	"grave": "`",
+	"backtick": "`",
+	"underscore": "_",
+	"exclamation": "!",
+	"at": "@",
+	"hash": "#",
+	"dollar": "$",
+	"percent": "%",
+	"caret": "^",
+	"ampersand": "&",
+	"question": "?",
+	"bracketleft": "[",
+	"bracketright": "]",
+	"braceleft": "{",
+	"braceright": "}",
+	"parenleft": "(",
+	"parenright": ")",
+	"less": "<",
+	"greater": ">",
+	"tilde": "~",
+	"bar": "|",
+	"pipe": "|",
+}
+
+
 def split_chord(chord: str) -> list[str]:
-	"""The keys of a chord such as 'ctrl+shift+t', modifiers first."""
-	keys = [key.strip() for key in chord.split("+") if key.strip()]
+	"""The keys of a chord such as 'ctrl+shift+t', modifiers first; a key spelled out (asterisk) is its character."""
+	keys = [SPELLED.get(key.strip().lower(), key.strip()) for key in chord.split("+") if key.strip()]
 	if not keys:
 		raise KeyChordError(chord)
 	return keys
@@ -185,8 +229,12 @@ async def click(device: Device, request: Click) -> None:
 
 
 async def move(device: Device, point: Point) -> None:
-	"""Move the pointer without pressing a button, so hover effects show."""
+	"""Move the pointer without pressing a button, so hover effects show; a target that lends the pointer only to a
+	hover (the host in the background) hovers there instead."""
 	mouse = _mouse(device.target)
+	if hasattr(mouse, "hover"):
+		await _maybe_await(mouse.hover(*point))
+		return
 	if not hasattr(mouse, "move"):
 		raise TargetInputError(".mouse.move method")
 	await _maybe_await(mouse.move(*point))

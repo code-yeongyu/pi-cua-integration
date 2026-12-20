@@ -41,6 +41,8 @@ CONTEXT_ROLES: Final = frozenset({"AXSheet", "AXPopover", "AXMenu"}) | LIST_ROLE
 NAMED_ROLES: Final = frozenset({"AXGroup", "AXToolbar", "AXTabGroup", "AXRadioGroup", "AXImage"})
 SHOWN_SUBROLES: Final = frozenset({"AXSearchField", "AXSecureTextField", "AXSwitch", "AXToggle"})
 TEXT_LIMIT: Final = 80
+# A query's matches show their text whole, up to this many characters: the way to read a long message or document.
+FULL_TEXT_LIMIT: Final = 4000
 # Apps show curly quotes where a model types straight ones: "Don't Save" names the button "Don\u2019t Save".
 _STRAIGHT: Final = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 # A row's name is the first text in each of its first cells, looked for this many levels into a cell and in at
@@ -158,24 +160,25 @@ def listed(node: Node) -> bool:
 	return bool(node.help) or (node.role in NAMED_ROLES and bool(node.name))
 
 
-def line(node: Node, element_id: str, place: Callable[[Frame | None], str]) -> str:
-	"""`[e12] AXButton "Apply" @412,300 80x22 [press]`, plus value, tooltip and state when present."""
-	parts = [f"[{element_id}]", label(node)]
+def line(node: Node, element_id: str, place: Callable[[Frame | None], str], limit: int = TEXT_LIMIT) -> str:
+	"""`[e12] AXButton "Apply" @412,300 80x22 [press]`, plus value, tooltip and state when present; each text is
+	clipped to `limit` characters."""
+	parts = [f"[{element_id}]", label(node, limit)]
 	if node.value is not None:
-		parts.append(f"={quote(node.value) if node.role not in TOGGLE_ROLES else node.value}")
+		parts.append(f"={quote(node.value, limit) if node.role not in TOGGLE_ROLES else node.value}")
 	parts.append(place(node.frame))
 	if node.actions:
 		parts.append(f"[{','.join(node.actions)}]")
 	if node.help:
-		parts.append(f"help={quote(node.help)}")
+		parts.append(f"help={quote(node.help, limit)}")
 	parts.extend(node.flags)
 	return " ".join(part for part in parts if part)
 
 
-def label(node: Node) -> str:
+def label(node: Node, limit: int = TEXT_LIMIT) -> str:
 	"""`AXButton "Apply"`; a row also says its place, `AXRow #2 "Banana"`."""
 	shown = node.shown_role if node.index is None else f"{node.shown_role} #{node.index}"
-	return f"{shown} {quote(node.name)}" if node.name else shown
+	return f"{shown} {quote(node.name, limit)}" if node.name else shown
 
 
 def shown(node: Node) -> str | None:
@@ -194,8 +197,8 @@ def fold(text: str) -> str:
 	return text.translate(_STRAIGHT).casefold()
 
 
-def quote(text: str) -> str:
-	shown = text if len(text) <= TEXT_LIMIT else f"{text[: TEXT_LIMIT - 3]}..."
+def quote(text: str, limit: int = TEXT_LIMIT) -> str:
+	shown = text if len(text) <= limit else f"{text[: limit - 3]}..."
 	return json.dumps(shown, ensure_ascii=False)
 
 

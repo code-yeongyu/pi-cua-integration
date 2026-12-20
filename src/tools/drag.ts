@@ -33,7 +33,7 @@ export function createDragTool(manager: SandboxManager, client: CuaClient, guard
 		name: "cua_drag",
 		label: "Cua: drag",
 		description:
-			"Drag with the left mouse button: press at from, move to to in small steps, release there. Use it to move sliders, windows or files, select text, or reorder items where the accessibility tree has no rows; on the macOS host, cua_batch's reorder step puts a list's rows in order in one call and checks each drop. Returns a screenshot once the screen settles unless screenshot is false.",
+			"Drag with the left mouse button: press at from, move to to in small steps, release there. Use it to move sliders, windows or files, select text, or reorder items where the accessibility tree has no rows; on the macOS host, a batch's reorder step puts a list's rows in order in one call and checks each drop. Returns a screenshot once the screen settles unless screenshot is false.",
 		parameters: DragParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

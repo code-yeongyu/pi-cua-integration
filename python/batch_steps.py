@@ -12,7 +12,7 @@ from .ax_session import text_param
 from .batch_dialogs import Rule
 from .input_actions import Kind, Point, assert_never
 
-MAX_STEPS: Final = 32
+MAX_STEPS: Final = 64
 WAIT_DEFAULT_MS: Final = 3000
 WAIT_MAX_MS: Final = 15000
 
@@ -61,6 +61,15 @@ class Expect:
 	element_id: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Pause:
+	"""Wait at most ms for the screen to change after the last action and hold still, never failing; with rest, hold
+	still all of ms, as a tooltip needs after a move."""
+
+	ms: int
+	rest: bool = False
+
+
 def named(selector: ax_tree.Selector, element_id: str | None) -> str:
 	"""What a wait or check looks for, as its messages name it: the selector, or the id and the value it must show."""
 	if element_id is None:
@@ -68,14 +77,24 @@ def named(selector: ax_tree.Selector, element_id: str | None) -> str:
 	return element_id if selector.value is None else f"{element_id} ={ax_tree.quote(selector.value)}"
 
 
-Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect
+@dataclass(frozen=True, slots=True)
+class UseApp:
+	"""Act in another app from this step on: its window is read and, in front, it comes to the front."""
+
+	app: str
+
+
+Step = Input | AxAct | Reorder | WaitFor | WaitScreen | Expect | Pause | UseApp
 ACTIONS: Final = (Input, AxAct, Reorder)
 
 
 def planned(following: tuple[Step, ...]) -> ax_tree.Selector | None:
-	"""The elements the next step names: a dialog that shows one of them is the one the steps planned for."""
+	"""The elements the next step after any pauses names: a dialog that shows one of them is the one the steps planned
+	for."""
 	for step in following:
 		match step:
+			case Pause() | UseApp():
+				continue
 			case (
 				AxAct(request=ax_actions.ActRequest(target=ax_tree.Selector() as selector))
 				| Reorder(request=list_reorder.ReorderRequest(target=ax_tree.Selector() as selector))
@@ -101,6 +120,29 @@ class Plan:
 	screenshot: bool
 	tree: bool
 	rule: Rule | None = None
+
+	def names(self, element_id: str, node: ax_tree.Node) -> bool:
+		"""Whether a step names this element: by its id, or by a name that the element's name contains."""
+		return any(_names(step, element_id, node) for step in self.steps)
+
+
+def _names(step: Step, element_id: str, node: ax_tree.Node) -> bool:
+	match step:
+		case (
+			AxAct(request=ax_actions.ActRequest(target=target))
+			| Reorder(request=list_reorder.ReorderRequest(target=target))
+		):
+			return target == element_id if isinstance(target, str) else _named(target, node)
+		case WaitFor(selector=selector, element_id=checked) | Expect(selector=selector, element_id=checked):
+			return checked == element_id or _named(selector, node)
+		case Input() | WaitScreen() | Pause() | UseApp():
+			return False
+		case unreachable:
+			assert_never(unreachable)
+
+
+def _named(selector: ax_tree.Selector, node: ax_tree.Node) -> bool:
+	return selector.name is not None and ax_tree.fold(selector.name) in ax_tree.fold(node.name)
 
 
 def parse(params: Mapping[str, Any], parse_input: ParseInput, *, on_host: bool, tree_seen: bool) -> Plan:
@@ -139,13 +181,22 @@ def _parse_step(index: int, raw: Any, parse_input: ParseInput, on_host: bool) ->
 			case "wait_for" if raw.get("screen_change"):
 				if any(raw.get(field) is not None for field in ("id", "name", "role", "value", "gone")):
 					raise ValueError("a screen_change wait takes no id, name, role, value or gone.")
-				return WaitScreen(_timeout(raw))
+				return WaitScreen(_milliseconds(raw, "timeout_ms", WAIT_DEFAULT_MS))
 			case "wait_for":
 				selector, element_id = _check(raw)
-				return WaitFor(selector, raw.get("gone") is True, _timeout(raw), element_id)
+				return WaitFor(selector, raw.get("gone") is True, _milliseconds(raw, "timeout_ms", WAIT_DEFAULT_MS), element_id)
 			case "expect":
 				selector, element_id = _check(raw)
 				return Expect(selector, raw.get("gone") is True, element_id)
+			case "pause":
+				return Pause(_milliseconds(raw, "ms"), raw.get("rest") is True)
+			case "app" if on_host:
+				app = text_param(raw.get("app"))
+				if app is None:
+					raise ValueError("app needs the app's name.")
+				return UseApp(app)
+			case "app":
+				raise AxUnavailableError(f"Step {index + 1} (app) acts in a named app, which only the macOS host has.")
 			case _:
 				raise ValueError(f"unknown step {kind!r}.")
 	except (ValueError, TypeError) as error:
@@ -167,8 +218,8 @@ def _check(raw: Mapping[str, Any]) -> tuple[ax_tree.Selector, str | None]:
 	return selector, element_id
 
 
-def _timeout(raw: Mapping[str, Any]) -> int:
-	timeout = raw.get("timeout_ms", WAIT_DEFAULT_MS)
-	if isinstance(timeout, bool) or not isinstance(timeout, int) or not 0 <= timeout <= WAIT_MAX_MS:
-		raise ValueError(f"timeout_ms must be a whole number from 0 to {WAIT_MAX_MS}.")
-	return timeout
+def _milliseconds(raw: Mapping[str, Any], field: str, default: int | None = None) -> int:
+	value = raw.get(field, default)
+	if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= WAIT_MAX_MS:
+		raise ValueError(f"{field} must be a whole number from 0 to {WAIT_MAX_MS}.")
+	return value

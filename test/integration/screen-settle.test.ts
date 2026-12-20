@@ -60,8 +60,8 @@ def run(before, looks, capture_ms=40):
 
 describe("settling after an action", () => {
 	it.each([
-		{ captureMs: 40, starts: [60, 160, 260, 360, 460, 560] },
-		{ captureMs: 150, starts: [60, 210, 360, 510] },
+		{ captureMs: 40, starts: [40, 100, 160, 220, 280, 340, 400, 460, 520, 580] },
+		{ captureMs: 150, starts: [40, 190, 340, 490] },
 	])(
 		"#given looks that never hold still and $captureMs ms captures #when settling #then no look starts after 600 ms and the screen is still changing",
 		async ({ captureMs, starts }) => {
@@ -78,7 +78,7 @@ looks = [left, right] * 8
 		},
 	);
 
-	it("#given a change that holds still #when settling #then it settles on the second look 200 ms after the action", async () => {
+	it("#given a change that holds still #when settling #then it settles on the second look 140 ms after the action", async () => {
 		// given
 		const source = `${SCRIPTED_SETTLE}
 changed = screen({1: 30, 2: 30, 3: 30})
@@ -86,7 +86,7 @@ changed = screen({1: 30, 2: 30, 3: 30})
 		// when
 		const result = await runPythonSnippet(`${source}print(json.dumps(run(screen(), [changed, changed])))`);
 		// then
-		expect(result).toEqual({ outcome: "settled", look: 2, elapsed_ms: 200, starts: [60, 160] });
+		expect(result).toEqual({ outcome: "settled", look: 2, elapsed_ms: 140, starts: [40, 100] });
 	});
 
 	it("#given a screen that never changes #when settling #then it waits for the cap and reports no change", async () => {
@@ -95,10 +95,15 @@ changed = screen({1: 30, 2: 30, 3: 30})
 		// when
 		const result = await runPythonSnippet(`${source}print(json.dumps(run(screen(), [screen()])))`);
 		// then
-		expect(result).toEqual({ outcome: "unchanged", look: 6, elapsed_ms: 600, starts: [60, 160, 260, 360, 460, 560] });
+		expect(result).toEqual({
+			outcome: "unchanged",
+			look: 10,
+			elapsed_ms: 620,
+			starts: [40, 100, 160, 220, 280, 340, 400, 460, 520, 580],
+		});
 	});
 
-	it("#given an app that reacts 200 ms after the action #when settling #then the unchanged looks before it do not count as settled", async () => {
+	it("#given an app that reacts 160 ms after the action #when settling #then the unchanged looks before it do not count as settled", async () => {
 		// given
 		const source = `${SCRIPTED_SETTLE}
 changed = screen({5: 30})
@@ -108,18 +113,35 @@ changed = screen({5: 30})
 			`${source}print(json.dumps(run(screen(), [screen(), screen(), changed, changed])))`,
 		);
 		// then
-		expect(result).toEqual({ outcome: "settled", look: 4, elapsed_ms: 400, starts: [60, 160, 260, 360] });
+		expect(result).toEqual({ outcome: "settled", look: 4, elapsed_ms: 260, starts: [40, 100, 160, 220] });
+	});
+
+	it("#given a slow app that shows its change only 460 ms after the action #when settling #then the looks go on every 60 ms and settle on it before the cap", async () => {
+		// given
+		const source = `${SCRIPTED_SETTLE}
+changed = screen({5: 30, 6: 30})
+looks = [screen()] * 7 + [changed] * 3
+`;
+		// when
+		const result = await runPythonSnippet(`${source}print(json.dumps(run(screen(), looks)))`);
+		// then
+		expect(result).toEqual({
+			outcome: "settled",
+			look: 9,
+			elapsed_ms: 560,
+			starts: [40, 100, 160, 220, 280, 340, 400, 460, 520],
+		});
 	});
 
 	it("#given only a spinner animating in place #when settling #then the screen never counts as settled", async () => {
 		// given
 		const source = `${SCRIPTED_SETTLE}
-looks = [screen({0: 150}), screen({0: 250})] * 4
+looks = [screen({0: 150}), screen({0: 250})] * 5
 `;
 		// when
 		const result = await runPythonSnippet(`${source}print(json.dumps(run(screen({0: 200}), looks)))`);
 		// then
-		expect(result).toEqual(expect.objectContaining({ outcome: "changing", elapsed_ms: 600 }));
+		expect(result).toEqual(expect.objectContaining({ outcome: "changing", elapsed_ms: 620 }));
 	});
 
 	it("#given a spinner animating in place and a change that holds still #when settling #then the change settles", async () => {
@@ -130,7 +152,7 @@ looks = [screen({0: 150, 5: 30}), screen({0: 250, 5: 30})]
 		// when
 		const result = await runPythonSnippet(`${source}print(json.dumps(run(screen({0: 200}), looks)))`);
 		// then
-		expect(result).toEqual({ outcome: "settled", look: 2, elapsed_ms: 200, starts: [60, 160] });
+		expect(result).toEqual({ outcome: "settled", look: 2, elapsed_ms: 140, starts: [40, 100] });
 	});
 
 	it("#given a change that holds while more than 16 other cells keep moving #when settling #then the screen is still changing", async () => {
@@ -138,12 +160,33 @@ looks = [screen({0: 150, 5: 30}), screen({0: 250, 5: 30})]
 		const source = `${SCRIPTED_SETTLE}
 dim = screen({5: 30, **{cell: 150 for cell in range(10, 27)}})
 bright = screen({5: 30, **{cell: 250 for cell in range(10, 27)}})
-looks = [dim, bright] * 4
+looks = [dim, bright] * 5
 `;
 		// when
 		const result = await runPythonSnippet(`${source}print(json.dumps(run(screen(), looks)))`);
 		// then
-		expect(result).toEqual(expect.objectContaining({ outcome: "changing", elapsed_ms: 600 }));
+		expect(result).toEqual(expect.objectContaining({ outcome: "changing", elapsed_ms: 620 }));
+	});
+});
+
+describe("how much of the screen changed", () => {
+	it("#given an area of a screenshot #when the change between two looks is measured #then it is the share of the area's cells that moved, else of the screen's, also when the looks are of another size", async () => {
+		// given
+		const source = `${LOAD_DAEMON}
+area = settle.Area((0, 0, 16, 16), (32, 32))
+before = bytes([100]) * 16
+after = bytes([100, 200, 100, 100, 100, 100, 100, 100] + [200] * 8)
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([
+	settle.changed_share(before, after, area),
+	settle.changed_share(before, after),
+	settle.changed_share(before[:8], after[:8], area),
+]))
+`);
+		// then
+		expect(result).toEqual([0.25, 0.5625, 0.125]);
 	});
 });
 
@@ -176,7 +219,7 @@ class TestDaemon(daemon.Daemon):
 		return FakeHost()
 
 async def main():
-	reply = await TestDaemon().handle_click({"target_kind": "localhost", "x": 1, "y": 2, "screenshot": False})
+	reply = await TestDaemon().handle_click({"target_kind": "localhost", "background": False, "x": 1, "y": 2, "screenshot": False})
 	print(json.dumps({"reply": reply, "events": events}))
 
 asyncio.run(main())
@@ -224,7 +267,7 @@ class TestDaemon(daemon.Daemon):
 		return FakeHost()
 
 async def main():
-	reply = await TestDaemon().handle_click({"target_kind": "localhost", "x": 1, "y": 2, "screenshot": True})
+	reply = await TestDaemon().handle_click({"target_kind": "localhost", "background": False, "x": 1, "y": 2, "screenshot": True})
 	shot = reply["screenshot"]
 	print(json.dumps({"settle": shot["settle"], "image": [shot["mime"], shot["width"], shot["height"]], "events": events}))
 

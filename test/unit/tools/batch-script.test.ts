@@ -38,6 +38,8 @@ describe("cua_batch scripts", () => {
 		},
 		{ script: "wait e3 = Ready to ship", step: { do: "wait_for", id: "e3", value: "Ready to ship" } },
 		{ script: "wait screen 1.5s", step: { do: "wait_for", screenChange: true, timeoutMs: 1500 } },
+		{ script: "wait 1s", step: { do: "pause", ms: 1000 } },
+		{ script: "wait 250MS", step: { do: "pause", ms: 250 } },
 		{ script: 'expect e3 = "Ada"', step: { do: "expect", id: "e3", value: "Ada" } },
 		{
 			script: 'expect textfield "Title" = Office move',
@@ -49,6 +51,11 @@ describe("cua_batch scripts", () => {
 			script: "click (10, 20) right x2 cmd+shift",
 			step: { do: "click", x: 10, y: 20, button: "right", clicks: 2, modifiers: ["cmd", "shift"] },
 		},
+		{ script: "click 504,185 clicks=2", step: { do: "click", x: 504, y: 185, clicks: 2 } },
+		{ script: "double click 505,185", step: { do: "click", x: 505, y: 185, clicks: 2 } },
+		{ script: "double_click 504,185", step: { do: "click", x: 504, y: 185, clicks: 2 } },
+		{ script: "set e154", step: { do: "ax_act", id: "e154", action: "set_value", value: "" } },
+		{ script: "scroll 600,350 dx=10", step: { do: "scroll", x: 600, y: 350, dx: 10 } },
 		{ script: "move 50 50", step: { do: "move", x: 50, y: 50 } },
 		{ script: "drag 10,10 to 200,200", step: { do: "drag", from: { x: 10, y: 10 }, to: { x: 200, y: 200 } } },
 		{ script: "scroll 400,300 -5", step: { do: "scroll", x: 400, y: 300, dy: -5 } },
@@ -82,6 +89,16 @@ describe("cua_batch scripts", () => {
 		});
 	});
 
+	it("#given a move with a time after its point #when the script is parsed #then the pointer moves there and rests that long before the next step", () => {
+		// when
+		const parsed = parseScript("move 125,140 1.5s; shot");
+		// then
+		expect(parsed.steps).toEqual([
+			{ do: "move", x: 125, y: 140 },
+			{ do: "pause", ms: 1500, rest: true },
+		]);
+	});
+
 	it("#given done without an answer #when the script is parsed #then done is true", () => {
 		// when
 		const parsed = parseScript("press e2; done");
@@ -103,6 +120,69 @@ describe("cua_batch scripts", () => {
 		]);
 	});
 
+	it("#given a double-click, a semicolon inside bare typed text, and 64 steps #when the script is parsed #then the click goes twice, the text keeps its semicolon, and every step is kept", () => {
+		// given
+		const script = [
+			"double-click 504,185",
+			"type DISCREPANCY: amount mismatch; book 864.50 vs source 846.50",
+			...Array.from({ length: 62 }, () => "key Tab"),
+		].join("; ");
+		// when
+		const parsed = parseScript(script);
+		// then
+		expect(parsed.steps.slice(0, 2)).toEqual([
+			{ do: "click", x: 504, y: 185, button: undefined, clicks: 2, modifiers: undefined },
+			{ do: "type", text: "DISCREPANCY: amount mismatch; book 864.50 vs source 846.50" },
+		]);
+		expect(parsed.steps).toHaveLength(64);
+	});
+
+	it.each([
+		{
+			case: "an app line after a step",
+			script: "app Mail; press e1; app Calc; type x",
+			steps: [
+				{ do: "ax_act", id: "e1", action: "press" },
+				{ do: "app", app: "Calc" },
+				{ do: "type", text: "x" },
+			],
+			screenshot: undefined,
+		},
+		{
+			case: "only a done line",
+			script: "done DONE",
+			steps: [{ do: "pause", ms: 0, rest: true }],
+			screenshot: undefined,
+		},
+		{
+			case: "only an app and a shot line",
+			script: "app Calc; shot",
+			steps: [{ do: "app", app: "Calc" }],
+			screenshot: true,
+		},
+	])(
+		"#given $case #when the script is parsed #then the steps from there act in that app",
+		({ script, steps, screenshot }) => {
+			// when
+			const parsed = parseScript(script);
+			// then
+			expect({ steps: parsed.steps, screenshot: parsed.screenshot }).toEqual({ steps, screenshot });
+		},
+	);
+
+	it("#given a value led by an apostrophe that no quote closes before a step ends #when the script is parsed #then the apostrophe is typed as text and each step stays its own", () => {
+		// given
+		const script = "type '11:00; key Tab; type '12:00";
+		// when
+		const parsed = parseScript(script);
+		// then
+		expect(parsed.steps).toEqual([
+			{ do: "type", text: "'11:00" },
+			{ do: "key", keys: "Tab" },
+			{ do: "type", text: "'12:00" },
+		]);
+	});
+
 	it.each([
 		{ case: "a name without quotes", script: "press e1; press Done" },
 		{ case: "a pick without a value", script: "pick e8" },
@@ -111,12 +191,15 @@ describe("cua_batch scripts", () => {
 		{ case: "a click without a point", script: "click e5" },
 		{ case: "a scroll without an amount", script: "scroll 10,20" },
 		{ case: "a wait over 15 s", script: 'wait "Saved" 20s' },
+		{ case: "a pause over 15 s", script: "wait 16s" },
+		{ case: "a move rest over 15 s", script: "move 10,20 20s" },
+		{ case: "a move with a word after its point", script: "move 10,20 soon" },
 		{ case: "an expect with a timeout", script: 'expect "Saved" 5s' },
-		{ case: "a quote that is not closed", script: "type 'oops" },
+		{ case: "a name whose quote is not closed", script: 'press "Save' },
 		{ case: "an empty name in a reorder", script: "reorder e2 Apple,,Pear" },
 		{ case: "app given twice", script: "app A; app B; press e2" },
-		{ case: "only option lines", script: "app BenchLab; shot" },
-		{ case: "33 steps", script: Array.from({ length: 33 }, () => "press e2").join("; ") },
+		{ case: "only a shot line", script: "shot" },
+		{ case: "65 steps", script: Array.from({ length: 65 }, () => "press e2").join("; ") },
 	])("#given $case #when the script is parsed #then it is refused", ({ script }) => {
 		// when
 		const parsing = () => parseScript(script);

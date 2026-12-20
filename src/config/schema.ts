@@ -89,13 +89,13 @@ export const LocalhostConfigSchema = Type.Object(
 		background: Type.Optional(
 			Type.Boolean({
 				description:
-					"When true, the agent works while you keep using the Mac: no input brings an app to the front first. Default false: a click, hover, drag or accessibility action first activates the app it goes to.",
+					"Default true: the agent works while you keep using the Mac. On a macOS host no input brings an app to the front: clicks, drags, scrolls and keys go to app windows in the background without the pointer, a hover borrows the pointer for a moment and puts it back, and nothing goes to the app in front. When false, a click, hover, drag or accessibility action first activates the app it goes to, and input moves the real pointer.",
 			}),
 		),
 		observeOnStart: Type.Optional(
 			Type.Boolean({
 				description:
-					"When true, each run on a macOS host starts with the accessibility tree that cua_ui_tree would list for the one app with a window the prompt names (else the frontmost window), so the model need not ask for it first. Default true in localhost mode.",
+					"When true, each run on a macOS host starts with the accessibility tree that cua_ui_tree would list for the one app with a window the prompt names (else the frontmost window), so the model need not ask for it first. With background false a named app comes to the front first, so turn it on then only on a desktop nobody is using, such as a test VM. Default false.",
 			}),
 		),
 	},

@@ -22,8 +22,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Final, Generic, Literal, Protocol, TypeVar
 
-FIRST_LOOK_MS: Final = 60
-LOOK_INTERVAL_MS: Final = 100
+FIRST_LOOK_MS: Final = 40
+LOOK_INTERVAL_MS: Final = 60
 SETTLE_CAP_MS: Final = 600
 CELL: Final = 8
 CELL_NOISE: Final = 8
@@ -61,6 +61,27 @@ class Look(Generic[FrameT]):
 
 
 @dataclass(frozen=True, slots=True)
+class Area:
+	"""Pixels of a screenshot: a box (left, top, right, bottom) in a screenshot of size (width, height)."""
+
+	box: tuple[int, int, int, int]
+	size: tuple[int, int]
+
+	def cells(self, count: int) -> frozenset[int] | None:
+		"""The cells of the grey thumbnail the box covers, or None when a thumbnail of count cells is not of a screenshot
+		this size."""
+		columns, rows = -(-self.size[0] // CELL), -(-self.size[1] // CELL)
+		if columns * rows != count:
+			return None
+		left, top, right, bottom = self.box
+		return frozenset(
+			row * columns + column
+			for row in range(top // CELL, -(-bottom // CELL))
+			for column in range(left // CELL, -(-right // CELL))
+		)
+
+
+@dataclass(frozen=True, slots=True)
 class Settled(Generic[FrameT]):
 	"""The last look, how the screen ended up, and how long after the action that was."""
 
@@ -91,8 +112,9 @@ async def settle(
 	await clock.sleep(FIRST_LOOK_MS / 1000)
 	looked_at = clock.now()
 	latest = await look()
-	while looked_at + LOOK_INTERVAL_MS / 1000 <= cap:
-		await clock.sleep(max(0.0, looked_at + LOOK_INTERVAL_MS / 1000 - clock.now()))
+	# A look slower than the interval starts the next one late, and that one must still start within the cap.
+	while (next_look := max(looked_at + LOOK_INTERVAL_MS / 1000, clock.now())) <= cap:
+		await clock.sleep(next_look - clock.now())
 		looked_at = clock.now()
 		previous, latest = latest, await look()
 		moving = _changed(previous.cells, latest.cells)
@@ -114,6 +136,16 @@ async def steady(
 		if len(_changed(previous.cells, latest.cells)) <= STILL_CELLS:
 			break
 	return latest
+
+
+def changed_share(before: bytes, after: bytes, area: Area | None = None) -> float:
+	"""The share of cells whose brightness moved by more than CELL_NOISE from one look to another: of an area's cells,
+	else of the whole screen's (also when the looks are not of a screenshot the area's size)."""
+	moved = _changed(before, after)
+	inside = None if area is None else area.cells(len(after))
+	if not inside:
+		return min(1.0, len(moved) / max(1, len(after)))
+	return len(moved & inside) / len(inside)
 
 
 def _changed(a: bytes, b: bytes) -> set[int]:

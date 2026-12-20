@@ -5,7 +5,11 @@ import { ActionGuard } from "../../../src/tools/action-guard.js";
 import { parseScript } from "../../../src/tools/batch-script.js";
 import { fakeDaemon, localhostTools, run } from "./localhost-tools.js";
 
-const TREE = { text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed', revision: 2 };
+const TREE = {
+	text: 'Window "Settings" of BenchLab (pid 42), revision 2: 7 elements; 1 changed',
+	revision: 2,
+	sparse: false,
+};
 
 function textOf(result: { readonly content: ReadonlyArray<{ readonly type: string; readonly text?: string }> }) {
 	return result.content
@@ -24,7 +28,14 @@ describe("cua_ui_tree", () => {
 		expect(calls).toEqual([
 			{
 				method: "ui_tree",
-				params: { target_kind: "localhost", app: "BenchLab", query: "ok", since: 3, max_nodes: 500 },
+				params: {
+					target_kind: "localhost",
+					background: true,
+					app: "BenchLab",
+					query: "ok",
+					since: 3,
+					max_nodes: 500,
+				},
 			},
 		]);
 		expect(result.content).toEqual([{ type: "text", text: TREE.text }]);
@@ -57,6 +68,7 @@ describe("cua_batch", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
+					background: true,
 					app: "BenchLab",
 					screenshot: true,
 					on_dialog: { press: ["Save"] },
@@ -93,6 +105,36 @@ describe("cua_batch", () => {
 		},
 	);
 
+	it("#given the same app as a parameter and in the script #when the batch is sent #then it runs in that app", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", { script: "app Mail; press e1", app: "Mail" });
+		// then
+		expect(calls[0]?.params["app"]).toBe("Mail");
+	});
+
+	it("#given an id and the app whose tree listed it #when one accessibility action is sent #then the daemon acts in that app", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, detail: "Pressed." }] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_ax_act", { id: "e86", app: "Calendar" });
+		// then
+		expect(calls[0]?.params["app"]).toBe("Calendar");
+	});
+
+	it("#given a shot line in the script and the screenshot parameter left false #when the batch is sent #then it runs and asks for the screenshot", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", { script: "press e1; shot", screenshot: false });
+		// then
+		expect(calls[0]?.params["screenshot"]).toBe(true);
+	});
+
 	it("#given JSON ax_act steps with short or no action names #when the batch runs #then the daemon gets each action by its full name", async () => {
 		// given
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
@@ -122,8 +164,44 @@ describe("cua_batch", () => {
 				{ ok: true, ms: 9 },
 				{ ok: true, ms: 3 },
 			],
-			open: {},
+			end: {},
 			ends: true,
+		},
+		{
+			case: "a sign-up that changed 2% of the window",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 3 },
+			],
+			end: { window_change: 0.021 },
+			ends: true,
+		},
+		{
+			case: "a cookie banner that came up with buttons no step names",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 3 },
+			],
+			end: { window_change: 0.658, new_buttons: ["Accept all", "Reject non-essential", "Manage choices"] },
+			ends: false,
+		},
+		{
+			case: "a button no step names and a small change",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 3 },
+			],
+			end: { window_change: 0.05, new_buttons: ["Undo"] },
+			ends: false,
+		},
+		{
+			case: "35% of the window changed",
+			steps: [
+				{ ok: true, ms: 9 },
+				{ ok: true, ms: 3 },
+			],
+			end: { window_change: 0.35 },
+			ends: false,
 		},
 		{
 			case: "its check misses",
@@ -131,7 +209,7 @@ describe("cua_batch", () => {
 				{ ok: true, ms: 9 },
 				{ ok: false, ms: 3, error: 'Expected "Status" ="Done", but no element matches.' },
 			],
-			open: {},
+			end: {},
 			ends: false,
 		},
 		{
@@ -140,14 +218,14 @@ describe("cua_batch", () => {
 				{ ok: true, ms: 9 },
 				{ ok: true, ms: 3 },
 			],
-			open: { dialog: 'a sheet "Save changes?" with the buttons "Save", "Cancel"' },
+			end: { dialog: 'a sheet "Save changes?" with the buttons "Save", "Cancel"' },
 			ends: false,
 		},
 	])(
-		"#given a script ending in done and $case #when the batch runs #then the run ends with its answer only when everything passed",
-		async ({ steps, open, ends }) => {
+		"#given a script ending in done and $case #when the batch runs #then the run ends with its answer only when everything passed and the end does not look like another step",
+		async ({ steps, end, ends }) => {
 			// given
-			const { daemon } = fakeDaemon(() => ({ steps, tree: TREE, ...open }));
+			const { daemon } = fakeDaemon(() => ({ steps, tree: TREE, ...end }));
 			const tools = localhostTools(daemon, new ActionGuard());
 			// when
 			const result = await run(tools, "cua_batch", {
@@ -187,6 +265,7 @@ describe("cua_batch", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
+					background: true,
 					app: "BenchLab",
 					steps: [
 						{ do: "click", x: 1, y: 2, button: "left", clicks: 1, modifiers: ["cmd"] },
@@ -371,6 +450,7 @@ describe("cua_ax_act", () => {
 				method: "batch",
 				params: {
 					target_kind: "localhost",
+					background: true,
 					steps: [{ do: "ax_act", id: "e4", action: "set_value", value: "High" }],
 					screenshot: false,
 				},
@@ -382,7 +462,7 @@ describe("cua_ax_act", () => {
 
 	it("#given an element that changed since the tree #when the action runs #then the tool fails with the reason and the next action in the message is skipped", async () => {
 		// given
-		const reason = 'ElementError: e6 was AXButton "Apply" but is now AXButton "Delete"; call cua_ui_tree again.';
+		const reason = 'ElementError: e6 was AXButton "Apply" but is now AXButton "Delete"; read the tree again.';
 		const { daemon, calls } = fakeDaemon((call) =>
 			call.method === "batch" ? { steps: [{ ok: false, ms: 3, error: reason }], tree: TREE } : { ok: true },
 		);

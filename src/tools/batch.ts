@@ -19,14 +19,14 @@ export const BatchParams = Type.Object(
 		steps: Type.Optional(
 			Type.Array(BatchStepParam, {
 				minItems: 1,
-				maxItems: 32,
+				maxItems: 64,
 				description: "The steps as JSON objects instead of a script.",
 			}),
 		),
 		app: Type.Optional(
 			Type.String({
 				description:
-					"App whose window the accessibility steps read; default: the app of the latest cua_ui_tree, else the frontmost app.",
+					"App whose window the accessibility steps read; default: the app of the latest accessibility tree, else the frontmost app.",
 			}),
 		),
 		screenshot: Type.Optional(
@@ -49,6 +49,11 @@ export const BatchParams = Type.Object(
 				},
 			),
 		),
+		ondialog: Type.Optional(
+			Type.Union([Type.String(), Type.Array(Type.String(), { minItems: 1, maxItems: 8 })], {
+				description: "The script's spelling of onDialog: the button to press, or several names.",
+			}),
+		),
 		done: DoneParam,
 		sandbox: Type.Optional(Type.String()),
 	},
@@ -61,19 +66,19 @@ export type BatchInput = Static<typeof BatchParams>;
 export const DIALOG_ADVICE =
 	"If the task mentions a prompt, permission request, or unsaved-changes question, add `ondialog <answer>` to the batch before it appears.";
 
-const DESCRIPTION = `Run up to 32 steps in one call, in order; it stops at the first that fails or whose check misses, and answers with one line per step, then what changed in the accessibility tree and/or a screenshot. Write the steps as script, one per line or separated by ';':
-set e6 9; pick e8 Medium; press e2   (ids from cua_ui_tree; set: a field's text, the pop-up item, on/off, a number)
+const DESCRIPTION = `Run up to 64 steps in one call, in order; it stops at the first that fails or whose check misses, and answers with one line per step, then what changed in the accessibility tree and/or a screenshot. Write the steps as script, one per line or separated by ';':
+set e6 9; pick e8 Medium; press e2   (ids from the accessibility tree; set: a field's text, the pop-up item, on/off, a number)
 focus e4; menu e5; select e30   (keyboard focus, context menu, select a table row)
 press button "Done"; set "Email" a@b.co   (a name in quotes, optionally after a role)
-wait "Saved"; wait e9 gone; wait e3 = Done; wait sheet 5s; wait screen   (default 3s, at most 15s)
+wait "Saved"; wait e9 gone; wait e3 = Done; wait sheet 5s; wait screen; wait 1s   (default 3s, at most 15s; name what you wait for: a time alone only waits until the screen settles)
 expect e3 = Ada; expect "Error" gone
 reorder e2 Print slides, Test projector   (drags the list's rows into this order)
-click 120,340; click 120,340 right x2 cmd; move 50,50; drag 10,10 200,200; scroll 400,300 -5   (pixels of the latest screenshot)
+click 120,340; click 120,340 right x2 cmd; move 50,50 1.5s; drag 10,10 200,200; scroll 400,300 -5   (pixels of the latest screenshot; a move's time rests the pointer there, as a tooltip needs)
 type hello world; key cmd+s; key Tab Return
-app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read; a screenshot at the end; buttons that answer each sheet or alert)
-done Saved the form   (ends the batch that finishes the task, after expect checks: when every step passes, the run ends with this answer)
-Finish in the batch that completes the task: end it with expect checks and done; its text is your final reply, so a required final word goes there (done DONE), and no reply follows. ${DIALOG_ADVICE}
-A value runs to the end of its step; quote it to keep a ';'. On the macOS host a click, hover, drag or element step first brings its app to the front unless localhost.background is set, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
+app BenchLab; shot; ondialog Save, "Don't Save"   (the app to read, and after a step the app the next steps act in; a screenshot at the end; buttons that answer each sheet or alert)
+done DONE   (ends the run with this final reply when every step passes)
+Finish in the batch that makes the final submit: end it with \`wait screen; done DONE\` (or done <final reply>) when you cannot know what confirms it, else with expect checks and done; when an earlier call already made the final submit, a script of only \`done DONE\` ends the run (a \`wait screen\` then has nothing left to wait for and fails). The done text is your final reply, so no reply follows. If a step fails, a dialog stays open, buttons no step names come up or much of the window changes, the run goes on and the result says why. ${DIALOG_ADVICE}
+A value runs to the end of its step; quote it to keep a ';'. On the macOS host input stays in the background (no app comes to the front, a hover borrows the user's pointer until the batch answers, keys go to the app input last went to) unless localhost.background is false, and a sheet or alert that the next step does not name stops the batch and is listed with ids.`;
 
 export function createBatchTool(manager: SandboxManager, client: CuaClient, guard: ActionGuard): ToolDefinition {
 	return defineTool({
@@ -124,15 +129,20 @@ function batchRequest(params: BatchInput): BatchRequest {
 function options(params: BatchInput, script: Omit<BatchRequest, "steps"> | undefined): Omit<BatchRequest, "steps"> {
 	return {
 		app: once("app", params.app, script?.app),
-		screenshot: once("screenshot", params.screenshot, script?.screenshot),
-		onDialog: once("onDialog", params.onDialog, script?.onDialog),
+		// A `shot` line asks for the screenshot outright, so it wins over a screenshot parameter left false.
+		screenshot: script?.screenshot ?? params.screenshot,
+		onDialog: once(
+			"onDialog",
+			params.onDialog ?? (params.ondialog === undefined ? undefined : { press: params.ondialog }),
+			script?.onDialog,
+		),
 		done: once("done", params.done, script?.done),
 	};
 }
 
 function once<T>(name: string, param: T | undefined, line: T | undefined): T | undefined {
-	if (param !== undefined && line !== undefined) {
-		throw new CuaScriptError(`${name} is set both as a parameter and in the script. Nothing was run.`);
+	if (param !== undefined && line !== undefined && JSON.stringify(param) !== JSON.stringify(line)) {
+		throw new CuaScriptError(`${name} is set to different values as a parameter and in the script. Nothing was run.`);
 	}
 	return param ?? line;
 }

@@ -1,5 +1,5 @@
 """The host's accessibility API through pyobjc: find the window to read, read elements in batches, act on them,
-and the window server's view of the desktop: the window under a point and the app in front.
+and the window server's view of the desktop (see screen_windows): the windows at a point and the app in front.
 
 Only a macOS host has one. This module imports on any OS and Python; load() raises AxUnavailableError, saying
 what to do, when this interpreter cannot use accessibility.
@@ -7,12 +7,16 @@ what to do, when this interpreter cannot use accessibility.
 
 from __future__ import annotations
 
+import ctypes
 import importlib
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol
+
+from . import screen_windows
+from .screen_windows import Frame, ScreenWindow
 
 # A hung app must not stall the daemon: every accessibility message gives up after this long.
 MESSAGING_TIMEOUT_S: Final = 1.0
@@ -78,8 +82,8 @@ class NoWindowError(ValueError):
 		self.app = app
 
 
-Frame = tuple[float, float, float, float]
 WindowKind = Literal["Window", "Sheet", "Dialog"]
+SERVICES: Final = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,17 +103,6 @@ class Scope:
 	dialog: Any = None
 
 
-@dataclass(frozen=True, slots=True)
-class ScreenWindow:
-	"""The topmost window at a point: its app, its layer (0 for app windows; menus, the Dock and panels are above)
-	and its frame in screen points."""
-
-	pid: int
-	owner: str
-	layer: int
-	frame: Frame
-
-
 class Api(Protocol):
 	"""What reading and acting need from accessibility: MacAccessibility on the host, a fake in tests."""
 
@@ -119,6 +112,12 @@ class Api(Protocol):
 
 	def apps(self) -> dict[str, int]: ...
 
+	def pid(self, app: str) -> int: ...
+
+	def application(self, pid: int) -> Any: ...
+
+	def window_number(self, element: Any) -> int | None: ...
+
 	def read(self, element: Any, attributes: Sequence[str] = ATTRIBUTES) -> dict[str, Any]: ...
 
 	def perform(self, element: Any, action: str, timeout_s: float | None = None) -> None: ...
@@ -127,7 +126,7 @@ class Api(Protocol):
 
 	def frontmost(self) -> int: ...
 
-	def window_at(self, x: float, y: float) -> ScreenWindow | None: ...
+	def windows_at(self, x: float, y: float) -> list[ScreenWindow]: ...
 
 	def activate(self, pid: int, frame: Frame | None) -> None: ...
 
@@ -165,6 +164,7 @@ class MacAccessibility:
 			raise AxUnavailableError(
 				f"This process may not use accessibility: allow the app that runs pi (your terminal) in {settings}."
 			)
+		self._window_of: Callable[..., int] | None = None
 		self._system = self._ax.AXUIElementCreateSystemWide()
 		# Set on the system-wide element, the timeout covers every element this process messages.
 		code = self._ax.AXUIElementSetMessagingTimeout(self._system, MESSAGING_TIMEOUT_S)
@@ -177,7 +177,7 @@ class MacAccessibility:
 
 	def scope(self, app: str | None) -> Scope:
 		"""The focused window of the named app, or of the frontmost app, and that app's open menus."""
-		pid = self.frontmost() if app is None else self._pid_named(app)
+		pid = self.frontmost() if app is None else self.pid(app)
 		values = self.read(self.application(pid), _APP_ATTRIBUTES)
 		name = str(values.get("AXTitle") or app or pid)
 		windows = [values.get("AXFocusedWindow"), values.get("AXMainWindow"), *values.get("AXWindows", [])]
@@ -224,20 +224,23 @@ class MacAccessibility:
 				return int(pid)
 		# The system-wide element sometimes cannot name the focused app (AXError -25204); the owner of the
 		# frontmost normal window is the app in front then.
-		for window in self._windows(on_screen=True):
+		for window in screen_windows.normal(self._quartz, on_screen=True):
 			return int(window["kCGWindowOwnerPID"])
 		raise AxCallError("Finding the frontmost app", code)
 
-	def window_at(self, x: float, y: float) -> ScreenWindow | None:
-		"""The topmost visible window at a point in screen points, of any layer; None over the bare desktop."""
-		for info in self._window_list(on_screen=True):
-			bounds = info.get("kCGWindowBounds") or {}
-			left, top = float(bounds.get("X", 0)), float(bounds.get("Y", 0))
-			width, height = float(bounds.get("Width", 0)), float(bounds.get("Height", 0))
-			if info.get("kCGWindowAlpha", 1) > 0 and left <= x < left + width and top <= y < top + height:
-				owner, layer = str(info.get("kCGWindowOwnerName", "")), int(info.get("kCGWindowLayer", 0))
-				return ScreenWindow(int(info["kCGWindowOwnerPID"]), owner, layer, (left, top, width, height))
-		return None
+	def windows_at(self, x: float, y: float) -> list[ScreenWindow]:
+		"""The visible windows of every layer at a point in screen points, front to back; none over the bare desktop."""
+		return screen_windows.at(self._quartz, x, y)
+
+	def window_number(self, element: Any) -> int | None:
+		"""The window server's number of a window element, which background input is addressed to; None without one."""
+		if self._window_of is None:
+			get = ctypes.CDLL(SERVICES)["_AXUIElementGetWindow"]
+			get.restype, get.argtypes = ctypes.c_int32, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+			self._window_of = get
+		number = ctypes.c_uint32(0)
+		code = self._window_of(self._objc.pyobjc_id(element), ctypes.byref(number))
+		return number.value if code == 0 and number.value else None
 
 	def activate(self, pid: int, frame: Frame | None) -> None:
 		"""Bring the app to the front as System Events does, first raising its window with that frame, if any."""
@@ -249,7 +252,7 @@ class MacAccessibility:
 	def apps(self) -> dict[str, int]:
 		"""The apps with a normal window, by name with their pids: those on screen front to back, then the rest."""
 		owners: dict[str, int] = {}
-		for window in self._windows(on_screen=True) + self._windows(on_screen=False):
+		for window in screen_windows.normal(self._quartz, on_screen=True) + screen_windows.normal(self._quartz, on_screen=False):
 			owners.setdefault(str(window.get("kCGWindowOwnerName", "")), int(window["kCGWindowOwnerPID"]))
 		return owners
 
@@ -289,24 +292,16 @@ class MacAccessibility:
 				return window
 		return None
 
-	def _pid_named(self, app: str) -> int:
+	def pid(self, app: str) -> int:
+		"""The pid of the one app with a window named app (exactly, else the one name containing it, else the one name
+		app contains, as 'LibreOffice' for 'LibreOffice Calc', in any case)."""
 		owners = self.apps()
 		wanted = app.casefold()
 		for matches in (
 			{pid for owner, pid in owners.items() if owner.casefold() == wanted},
 			{pid for owner, pid in owners.items() if wanted in owner.casefold()},
+			{pid for owner, pid in owners.items() if owner and owner.casefold() in wanted},
 		):
 			if len(matches) == 1:
 				return matches.pop()
 		raise AppNotFoundError(app, sorted(owners))
-
-	def _windows(self, *, on_screen: bool) -> list[Any]:
-		"""Normal (layer 0) windows, front to back."""
-		return [info for info in self._window_list(on_screen=on_screen) if info.get("kCGWindowLayer") == 0]
-
-	def _window_list(self, *, on_screen: bool) -> list[Any]:
-		"""Windows of every layer, front to back; owner names, pids and frames need no screen-recording permission."""
-		quartz = self._quartz
-		which = quartz.kCGWindowListOptionOnScreenOnly if on_screen else quartz.kCGWindowListOptionAll
-		infos = quartz.CGWindowListCopyWindowInfo(which | quartz.kCGWindowListExcludeDesktopElements, quartz.kCGNullWindowID)
-		return list(infos or [])

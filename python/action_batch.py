@@ -1,10 +1,12 @@
 """Run a batch's parsed steps in one daemon request: input, accessibility actions, waits and checks, in order.
 
-On the macOS host a step first brings its app to the front (see host_input), and after a step that acts on the app
-the batch handles a dialog that came up (see batch_dialogs). The batch stops at the first step that fails, whose
+On the macOS host a step first gets ready (see host_input: in front, its app comes to the front), and after a step that
+acts on the app the batch handles a dialog that came up (see batch_dialogs). The batch stops at the first step that fails, whose
 check misses, or before a step when a dialog it did not plan for is left open, then observes the end once: the
 accessibility tree's changes since the latest tree once it holds still, a settled screenshot, or both. When the end
-is a sheet or dialog, the tree lists all of it instead of its changes.
+is a sheet or dialog, the tree lists all of it instead of its changes. For a caller that ends the run on a batch, the
+end also says how much of the target window changed after the last action and which buttons came up that no step
+names.
 """
 
 from __future__ import annotations
@@ -15,10 +17,12 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from . import ax_actions, ax_tree, input_actions, list_reorder, screen_settle
+from .ax_api import AppNotFoundError, AxCallError, AxUnavailableError, NoWindowError
 from .ax_session import AxSession, Snapshot
 from .batch_dialogs import Dialog, Watch
-from .batch_steps import ACTIONS, AxAct, Expect, Input, Plan, Reorder, Step, WaitFor, WaitScreen, named, planned
-from .host_input import HostInput
+from .batch_steps import ACTIONS, AxAct, Expect, Input, Pause, Plan, Reorder, Step, UseApp, WaitFor, WaitScreen, named, planned
+from .host_input import BackgroundRefusal, HostInput
+from .skylight import SkylightUnavailableError
 from .input_actions import Kind, assert_never
 from .screen_geometry import Geometry
 
@@ -52,13 +56,26 @@ class Host:
 @dataclass(frozen=True, slots=True)
 class Outcome:
 	"""One log entry per step that ran, then what the end looked like, why an observation is missing, and the dialog
-	left open at the end, if any."""
+	left open at the end, if any; for a batch whose steps all ran, the share of the target window that changed after
+	the last action (when it looked before it) and the buttons the end shows that no earlier tree listed and no step
+	names."""
 
 	log: list[dict[str, Any]]
 	screen: Settled | Look | None
 	tree: dict[str, Any] | None
 	errors: dict[str, str]
 	dialog: Dialog | None = None
+	window_change: float | None = None
+	new_buttons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Start:
+	"""The tree as the batch starts: the latest revision's lines and number, and every id a kept revision lists."""
+
+	lines: dict[str, str] | None
+	revision: int | None
+	listed: frozenset[str]
 
 
 async def run(plan: Plan, host: Host) -> Outcome:
@@ -66,9 +83,9 @@ async def run(plan: Plan, host: Host) -> Outcome:
 	log: list[dict[str, Any]] = []
 	base: Look | None = None
 	waited: Settled | None = None
-	before, since = host.session.latest, host.session.revision
+	start = _Start(host.session.latest, host.session.revision, host.session.listed)
 	watch = None if host.desk is None else Watch(host.session, host.app, plan.rule, host.clock)
-	if watch is not None and not await watch.start(planned(plan.steps[:1])):
+	if watch is not None and not await watch.start(planned(plan.steps)):
 		watch = None
 	first = [] if watch is None else watch.take()
 	for index, step in enumerate(plan.steps):
@@ -92,16 +109,31 @@ async def run(plan: Plan, host: Host) -> Outcome:
 					entry["detail"] = f"the screen changed ({waited.outcome})"
 				case Expect():
 					entry["detail"] = await _expect(host, step)
+				case Pause(ms=ms, rest=True):
+					await host.clock.sleep(ms / 1000)
+				case Pause(ms=ms):
+					waited = await _pause(host, base, ms)
+					entry["detail"] = f"waited {round(waited.elapsed_ms)} ms for the screen ({waited.outcome})"
+				case UseApp(app=app):
+					# The next request's default app too, so ids the end's tree gives out are acted on where they were read.
+					host.session.app = app
+					host = replace(host, app=app)
+					front = None if host.desk is None else await host.desk.ready_app(app)
+					entry["detail"] = f"Acting in {app} from here." + (f" {front}" if front else "")
+					if watch is not None:
+						watch = Watch(host.session, app, plan.rule, host.clock)
+						if not await watch.start(planned(plan.steps[index + 1 :])):
+							watch = None
 				case unreachable:
 					assert_never(unreachable)
 		except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - a failed step ends the batch and is reported in its log
 			entry.pop("detail", None)
-			missed = isinstance(error, (StepFailed, list_reorder.OrderMissed))
+			missed = isinstance(error, (StepFailed, list_reorder.OrderMissed, BackgroundRefusal, SkylightUnavailableError))
 			entry.update(ok=False, error=str(error) if missed else f"{type(error).__name__}: {error}")
 		entry["ms"] = round((host.clock.now() - started) * 1000)
 		log.append(entry)
 		if entry["ok"] and watch is not None and _acts(step):
-			await watch.after_step(planned(plan.steps[index + 1 : index + 2]))
+			await watch.after_step(planned(plan.steps[index + 1 :]))
 		if watch is not None and (answered := watch.take()):
 			entry["answered"] = answered
 		if not entry["ok"]:
@@ -116,11 +148,15 @@ async def run(plan: Plan, host: Host) -> Outcome:
 	failed = not log[-1]["ok"]
 	outcome = Outcome(log, None, None, {}, None if watch is None else watch.open)
 	if plan.screenshot:
-		ended_waiting = not failed and isinstance(plan.steps[len(log) - 1], WaitScreen)
+		ended_waiting = not failed and _waits_for_screen(plan.steps[len(log) - 1])
 		outcome = await _observe_screen(outcome, host, None if failed else base, waited if ended_waiting else None)
 	if plan.tree or (watch is not None and watch.open is not None):
-		outcome = await _observe_tree(outcome, host, before, since, settle=not (failed or plan.screenshot))
-	return outcome
+		outcome = await _observe_tree(outcome, host, plan, start, settle=not (failed or plan.screenshot))
+	if failed:
+		return outcome
+	# Without a screenshot, a screen wait after the last action has already looked before and after it.
+	end = outcome.screen if outcome.screen is not None else waited
+	return replace(outcome, window_change=await _window_change(host, base, end))
 
 
 async def _ready(plan: Plan, index: int, host: Host, entry: dict[str, Any]) -> Look | None:
@@ -136,10 +172,10 @@ async def _front(host: Host, step: Step) -> str | None:
 		return None
 	match step:
 		case Input(kind=kind, point=point):
-			return None if point is None else await host.desk.front_at(kind, point)
+			return None if point is None else await host.desk.ready_at(kind, point)
 		case AxAct() | Reorder():
-			return await host.desk.front_app(host.app)
-		case WaitFor() | WaitScreen() | Expect():
+			return await host.desk.ready_app(host.app)
+		case WaitFor() | WaitScreen() | Expect() | Pause() | UseApp():
 			return None
 		case unreachable:
 			assert_never(unreachable)
@@ -152,7 +188,7 @@ def _acts(step: Step) -> bool:
 			return kind not in QUIET
 		case AxAct() | Reorder():
 			return True
-		case WaitFor() | WaitScreen() | Expect():
+		case WaitFor() | WaitScreen() | Expect() | Pause() | UseApp():
 			return False
 		case unreachable:
 			assert_never(unreachable)
@@ -167,9 +203,14 @@ async def _look_before(plan: Plan, index: int, host: Host, *, steady: bool) -> L
 	for later in plan.steps[index + 1 :]:
 		if isinstance(later, ACTIONS):
 			return None
-		if isinstance(later, WaitScreen):
+		if _waits_for_screen(later):
 			return await _look(host, steady=steady)
 	return await _look(host, steady=steady) if plan.screenshot else None
+
+
+def _waits_for_screen(step: Step) -> bool:
+	"""Whether a step waits for the screen to settle after the last action: a screen wait, or a pause without rest."""
+	return isinstance(step, WaitScreen) or (isinstance(step, Pause) and not step.rest)
 
 
 async def _look(host: Host, *, steady: bool) -> Look:
@@ -177,7 +218,7 @@ async def _look(host: Host, *, steady: bool) -> Look:
 
 
 def _act(host: Host, request: ax_actions.ActRequest) -> str:
-	node = host.session.resolve(request.target, host.app)
+	node = host.session.resolve(request.target, host.app, request.action)
 	api = host.session.api
 	with api.pool():
 		return ax_actions.perform(api, node, request)
@@ -215,6 +256,13 @@ async def _wait_screen(host: Host, step: WaitScreen, base: Look | None) -> Settl
 	return settled
 
 
+async def _pause(host: Host, base: Look | None, ms: int) -> Settled:
+	"""Wait at most ms for the screen to change after the last action and hold still; a screen that stays the same
+	takes all of it, and neither fails the step."""
+	start = base if base is not None else await host.look()
+	return await screen_settle.settle(host.look, start, host.clock, ms)
+
+
 async def _expect(host: Host, step: Expect) -> str:
 	found = await _find(host, step.selector, step.element_id, itself=step.gone)
 	described = named(step.selector, step.element_id)
@@ -244,18 +292,51 @@ async def _observe_screen(outcome: Outcome, host: Host, base: Look | None, waite
 	return replace(outcome, screen=screen)
 
 
-async def _observe_tree(
-	outcome: Outcome, host: Host, before: dict[str, str] | None, since: int | None, *, settle: bool
-) -> Outcome:
-	"""The tree's changes since the latest tree, or all of a sheet or dialog; without a settled screenshot, read once
-	the tree holds still."""
+async def _observe_tree(outcome: Outcome, host: Host, plan: Plan, start: _Start, *, settle: bool) -> Outcome:
+	"""The tree's changes since the latest tree, or all of a sheet or dialog, and the buttons that came up unplanned;
+	without a settled screenshot, read once the tree holds still."""
 	try:
 		geometry = await host.geometry()
-		snapshot = await (_settled_tree(host, geometry, before) if settle else _read_tree(host, geometry))
-		tree = host.session.answer(snapshot, since=since if snapshot.scope.dialog is None else None)
+		snapshot = await (_settled_tree(host, geometry, start.lines) if settle else _read_tree(host, geometry))
+		tree = host.session.answer(snapshot, since=start.revision if snapshot.scope.dialog is None else None)
 	except Exception as error:  # noqa: BROAD_EXCEPT_OK, BLE001 - the steps already ran, so the batch must still answer
 		return replace(outcome, errors={**outcome.errors, "tree_error": f"{type(error).__name__}: {error}"})
-	return replace(outcome, tree=tree)
+	return replace(outcome, tree=tree, new_buttons=_new_buttons(plan, start, snapshot))
+
+
+def _new_buttons(plan: Plan, start: _Start, snapshot: Snapshot) -> tuple[str, ...]:
+	"""The elements to press that the end shows, that no tree listed before the batch and that no step names: what the
+	batch brought up without planning for it. None without an earlier tree to tell new elements by."""
+	if start.revision is None:
+		return ()
+	return tuple(
+		node.name or node.role
+		for element_id, node in snapshot.nodes.items()
+		if element_id not in start.listed and "press" in node.actions and not plan.names(element_id, node)
+	)
+
+
+async def _window_change(host: Host, base: Look | None, screen: Settled | Look | None) -> float | None:
+	"""How much of the target window changed from the look before the last action to the settled end: the share of
+	its cells that moved, or of the screen's where the window cannot be placed (a sandbox, or no window to read)."""
+	if base is None or not isinstance(screen, screen_settle.Settled):
+		return None
+	return screen_settle.changed_share(base.cells, screen.look.cells, await _window_area(host))
+
+
+async def _window_area(host: Host) -> screen_settle.Area | None:
+	"""Where the focused window of the app the batch reads shows in the host's screenshots; None on a sandbox."""
+	if host.desk is None:
+		return None
+	try:
+		frame = await asyncio.to_thread(host.session.window_frame, host.app)
+	except (AxUnavailableError, AxCallError, AppNotFoundError, NoWindowError):
+		return None
+	geometry = await host.geometry()
+	box = None if frame is None or geometry is None else geometry.box(frame)
+	if box is None or geometry is None:
+		return None
+	return screen_settle.Area(box, (geometry.image_width, geometry.image_height))
 
 
 async def _read_tree(host: Host, geometry: Geometry | None) -> Snapshot:

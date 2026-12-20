@@ -94,7 +94,7 @@ print(json.dumps({
 		// then
 		expect(result).toEqual({
 			sheet: ["[e8]", "[e9]"],
-			covered: "ElementError: e2 is not in the latest cua_ui_tree; call cua_ui_tree again.",
+			covered: "ElementError: e2 is not in the latest accessibility tree; read the tree again.",
 			steps: [true, true, true, true],
 			tree: ["+ [e1]", "+ [e2]", "+ [e3]", "+ [e4]", "+ [e5]", "+ [e6]", "+ [e7]", "- [e8]", "- [e9]"],
 		});
@@ -186,7 +186,7 @@ result = run(test_daemon.handle_batch({**localhost, "steps": [{"do": "ax_act", "
 		// then
 		expect(result).toEqual({
 			events: [],
-			error: "ElementError: e3 is not in the latest cua_ui_tree; call cua_ui_tree again.",
+			error: "ElementError: e3 is not in the latest accessibility tree; read the tree again.",
 		});
 	});
 });

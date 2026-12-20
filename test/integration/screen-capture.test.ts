@@ -66,7 +66,7 @@ class TestDaemon(daemon.Daemon):
 	async def _resolve_target(self, params):
 		return FakeHost()
 
-localhost = {"target_kind": "localhost"}
+localhost = {"target_kind": "localhost", "background": False}
 `;
 
 const DISPLAYS: Record<string, readonly [number, number, number, number]> = {
@@ -252,6 +252,53 @@ asyncio.run(main())
 			["working", "image/jpeg"],
 			["cua", "image/png"],
 		]);
+	});
+
+	it("#given an in-process source that stops answering #when screenshots are taken over a minute #then it is waited for only up to its budget, passed over until its stall period ends, and tried again after it", async () => {
+		// given
+		const source = `${LOAD_DAEMON}
+import threading
+
+capture.SOURCE_BUDGET_S = 0.05
+release = threading.Event()
+attempts = []
+
+class Stalled:
+	name = "stalled"
+
+	def grab(self, fit):
+		attempts.append("stalled")
+		release.wait(10)
+		raise RuntimeError("answered too late")
+
+class Working:
+	name = "working"
+
+	def grab(self, fit):
+		attempts.append("working")
+		return FakeImage((4, 3)), (0, 0), (4, 3)
+
+clock = [0.0]
+shots = []
+
+async def main():
+	screens = capture.ScreenCapture(lambda level, message: None, lambda: ([Stalled(), Working()], []), lambda: clock[0])
+	for at in (0.0, capture.STALL_S - 1, capture.STALL_S + 1):
+		clock[0] = at
+		shots.append((await screens.capture("localhost:", None, localhost=True)).source)
+	release.set()
+
+asyncio.run(main())
+for thread in threading.enumerate():
+	if thread.name == "screen-source":
+		thread.join(5)
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"shots": shots, "stalled": attempts.count("stalled"), "working": attempts.count("working")}))\n`,
+		);
+		// then
+		expect(result).toEqual({ shots: ["working", "working", "working"], stalled: 2, working: 3 });
 	});
 
 	it("#given sandboxes that can and cannot encode JPEG #when screenshots are taken #then each gets JPEG when it can and a refusal falls back to its default format without asking again", async () => {

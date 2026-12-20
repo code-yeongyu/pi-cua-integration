@@ -35,6 +35,28 @@ const EMPTY_PAGE = [
 ];
 
 describe("accessibility tree snapshots", () => {
+	it("#given a window of few elements, one with an empty named group and one of many elements #when their trees are read #then only the first two answer as sparse", async () => {
+		// given
+		const source = `${AX_FAKES}
+def texts(count):
+	return [El("AXStaticText", AXValue=f"Row {n}", AXPosition=(10.0, 20.0 + 20.0 * n), AXSize=(100.0, 16.0)) for n in range(count)]
+
+def window(*children):
+	return El("AXWindow", *children, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
+
+def sparse(read):
+	return run(host_daemon(FakeAx(read)).handle_ui_tree({"target_kind": "localhost"}))["sparse"]
+
+icons = El("AXGroup", AXDescription="Shipping icons", AXPosition=(20.0, 300.0), AXSize=(400.0, 100.0))
+`;
+		// when
+		const result = await runPythonSnippet(`${source}
+print(json.dumps([sparse(window(*texts(3))), sparse(window(*texts(10), icons)), sparse(window(*texts(12)))]))
+`);
+		// then
+		expect(result).toEqual([true, true, false]);
+	});
+
 	it.each([
 		{
 			condition: "another app in front",
@@ -145,6 +167,29 @@ by_tooltip = elements(run(test_daemon.handle_ui_tree({**localhost, "query": "4f7
 			['[e6] AXButton "Apply" @170,166 40x12 [press] disabled'],
 			['[e5] AXImage "Info" @204,124 8x8 help="Code: 4F7K"'],
 		]);
+	});
+
+	it("#given a message longer than a tree line shows #when the tree is read whole and then by a query on one word of it #then the whole tree clips it and says how to read it, and the query shows it whole", async () => {
+		// given
+		const source = `${AX_FAKES}
+body = "Revision 4 replaces revision 3. " + "Move the Harbor session to Thursday at 14:00 and keep the rest. " * 3 + "Signed, Ops."
+note = El("AXStaticText", AXValue=body, AXPosition=(100.0, 100.0), AXSize=(400.0, 80.0))
+test_daemon = host_daemon(FakeAx(El("AXWindow", note, AXTitle="Notes")))
+plain = run(test_daemon.handle_ui_tree({"target_kind": "localhost"}))["text"]
+queried = run(test_daemon.handle_ui_tree({"target_kind": "localhost", "query": "harbor"}))["text"]
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"plain_whole": body in plain, "plain_clipped": '..."' in plain, "plain_hint": "pass query with a word from it" in plain, "queried_whole": json.dumps(body) in queried, "queried_hint": "pass query with a word from it" in queried}))\n`,
+		);
+		// then
+		expect(result).toEqual({
+			plain_whole: false,
+			plain_clipped: true,
+			plain_hint: true,
+			queried_whole: true,
+			queried_hint: false,
+		});
 	});
 
 	it("#given icons in nested groups and unlabelled window buttons #when the tree is read #then icons with a description or tooltip are listed, a bare icon is not, and the buttons are named by their subrole", async () => {

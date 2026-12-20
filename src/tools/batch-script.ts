@@ -21,6 +21,7 @@ export interface Script {
 
 type Line =
 	| { readonly kind: "step"; readonly step: BatchStep }
+	| { readonly kind: "steps"; readonly steps: ReadonlyArray<BatchStep> }
 	| { readonly kind: "app"; readonly app: string }
 	| { readonly kind: "shot" }
 	| { readonly kind: "ondialog"; readonly press: ReadonlyArray<string> }
@@ -28,7 +29,7 @@ type Line =
 
 type Element = { readonly id: string } | { readonly name: string } | { readonly role: string; readonly name?: string };
 
-const MAX_STEPS = 32;
+const MAX_STEPS = 64;
 const MAX_WAIT_MS = 15_000;
 const MAX_ROWS = 200;
 const MAX_ANSWERS = 8;
@@ -36,13 +37,41 @@ const ID = /^e\d+$/;
 /** A bare word names a role when it is lower case or starts with AX, so `press Done` is caught: names are quoted. */
 const ROLE = /^(?:[a-z][A-Za-z]*|AX[A-Za-z]*)$/;
 const NUMBER = /^-?\d+$/;
-const DURATION = /^(\d+(?:\.\d+)?)(ms|s)$/;
 const ACTIONS: Readonly<Record<string, AxAction>> = AX_ACTIONS;
 const BUTTONS: Readonly<Record<string, MouseButton>> = { left: "left", right: "right", middle: "middle" };
 const CLICKS: Readonly<Record<string, number>> = { x1: 1, x2: 2, x3: 3, double: 2, triple: 3 };
 const MODIFIERS: Readonly<Record<string, Modifier>> = { shift: "shift", ctrl: "ctrl", alt: "alt", cmd: "cmd" };
 const VERBS =
 	"press, set, pick, focus, menu, select, reorder, wait, expect, click, move, drag, scroll, type, key; options: app, shot, ondialog, done";
+const ALIASES: Readonly<Record<string, number>> = {
+	"double-click": 2,
+	doubleclick: 2,
+	"triple-click": 3,
+	tripleclick: 3,
+};
+const STARTS = new Set([
+	...VERBS.replace("; options:", ",").split(", "),
+	...Object.keys(ACTIONS),
+	...Object.keys(ALIASES),
+	"screenshot",
+]);
+/** A `type` or `set` step whose value is bare text, which a ";" inside that text would otherwise cut. */
+const BARE_VALUE = /^(?:type\s+(?!["'])|set\s+(?:e\d+|"[^"]*"|\S+)\s+(?!["']))\S/i;
+
+/** Steps as written, with a piece after a ";" that starts no step put back into the bare text value before it. */
+function joinedSteps(source: string): string[] {
+	const steps: string[] = [];
+	for (const { text, afterSemicolon } of splitSteps(source)) {
+		const before = steps.at(-1);
+		const word = text.split(/\s/, 1)[0]?.toLowerCase() ?? "";
+		if (afterSemicolon && before !== undefined && BARE_VALUE.test(before) && !STARTS.has(word)) {
+			steps[steps.length - 1] = `${before}; ${text}`;
+		} else {
+			steps.push(text);
+		}
+	}
+	return steps;
+}
 
 export function parseScript(source: string): Script {
 	const steps: BatchStep[] = [];
@@ -50,7 +79,9 @@ export function parseScript(source: string): Script {
 	let screenshot: boolean | undefined;
 	let onDialog: OnDialog | undefined;
 	let done: string | true | undefined;
-	for (const [index, text] of splitSteps(source).entries()) {
+	for (const [index, written] of joinedSteps(source).entries()) {
+		// `double click 10,20` as two words reads as double-click.
+		const text = written.replace(/^(double|triple)(?:\s+|_)click\b/i, "$1-click");
 		const clipped = text.length > 40 ? `${text.slice(0, 37)}...` : text;
 		const scan = new Scanner(text, `Script step ${index + 1} (${JSON.stringify(clipped)})`);
 		const line = parseLine(scan);
@@ -59,7 +90,15 @@ export function parseScript(source: string): Script {
 			case "step":
 				steps.push(line.step);
 				break;
+			case "steps":
+				steps.push(...line.steps);
+				break;
 			case "app":
+				// Before any step it is the batch's app; after one, the steps that follow act in it.
+				if (steps.length > 0) {
+					steps.push({ do: "app", app: line.app });
+					break;
+				}
 				if (app !== undefined) throw twice("app");
 				app = line.app;
 				break;
@@ -77,6 +116,14 @@ export function parseScript(source: string): Script {
 			default:
 				return unreachable(line);
 		}
+	}
+	if (steps.length === 0 && app === undefined && done !== undefined) {
+		// Only a done line, once the work is done: end the run without acting.
+		steps.push({ do: "pause", ms: 0, rest: true });
+	}
+	if (steps.length === 0 && app !== undefined) {
+		// Only options, as `app Mail; shot`: bring the app up and look.
+		steps.push({ do: "app", app });
 	}
 	if (steps.length === 0 || steps.length > MAX_STEPS) {
 		throw new CuaScriptError(`A script runs 1 to ${MAX_STEPS} steps; this one has ${steps.length}. Nothing was run.`);
@@ -99,8 +146,13 @@ function parseLine(scan: Scanner): Line {
 			return { kind: "step", step: check(scan) };
 		case "click":
 			return { kind: "step", step: click(scan) };
+		case "double-click":
+		case "doubleclick":
+		case "triple-click":
+		case "tripleclick":
+			return { kind: "step", step: click(scan, ALIASES[verb]) };
 		case "move":
-			return { kind: "step", step: scan.end({ do: "move", ...scan.point("move") }) };
+			return move(scan);
 		case "drag":
 			return { kind: "step", step: drag(scan) };
 		case "scroll":
@@ -132,7 +184,9 @@ function parseLine(scan: Scanner): Line {
 function act(scan: Scanner, verb: string, action: AxAction): BatchStep {
 	const target = element(scan, verb);
 	const missing = `${verb} needs a value after the element, as in ${verb} e6 High.`;
-	const value = action === "set_value" ? scan.value(missing) : undefined;
+	// `set e6` with nothing after it empties the field; a pick still needs the item.
+	const empties = verb === "set" && scan.atEnd();
+	const value = action === "set_value" ? (empties ? "" : scan.value(missing)) : undefined;
 	return scan.end({ do: "ax_act", ...target, action, value });
 }
 
@@ -143,6 +197,10 @@ function reorder(scan: Scanner): BatchStep {
 }
 
 function wait(scan: Scanner): BatchStep {
+	const ms = duration(scan);
+	if (ms !== undefined) {
+		return scan.end({ do: "pause", ms });
+	}
 	if (scan.keyword("screen")) {
 		return { do: "wait_for", screenChange: true, timeoutMs: suffixes(scan, "wait screen", false).timeoutMs };
 	}
@@ -167,15 +225,14 @@ function suffixes(scan: Scanner, verb: string, element: boolean): { gone: boolea
 	let gone: boolean | undefined;
 	let timeoutMs: number | undefined;
 	while (!scan.atEnd()) {
+		const ms = timeoutMs === undefined ? duration(scan) : undefined;
+		if (ms !== undefined) {
+			timeoutMs = ms;
+			continue;
+		}
 		const word = scan.token().toLowerCase();
-		const match = DURATION.exec(word);
 		if (element && gone === undefined && (word === "gone" || word === "appears")) {
 			gone = word === "gone";
-		} else if (match !== null && timeoutMs === undefined) {
-			timeoutMs = Math.round(Number(match[1]) * (match[2] === "s" ? 1000 : 1));
-			if (timeoutMs > MAX_WAIT_MS) {
-				throw scan.error(`a wait lasts at most ${MAX_WAIT_MS / 1000}s.`);
-			}
 		} else {
 			const takes = element ? "gone, and a timeout such as 5s" : "a timeout such as 5s";
 			throw scan.error(`${JSON.stringify(word)} is unexpected; ${verb} takes ${takes}. Quote a value to add more.`);
@@ -184,15 +241,34 @@ function suffixes(scan: Scanner, verb: string, element: boolean): { gone: boolea
 	return { gone: gone === true, timeoutMs };
 }
 
-function click(scan: Scanner): BatchStep {
+/** A time such as 1.5s or 500ms, if one comes next: a wait's timeout, a pause, or how long a move rests. */
+function duration(scan: Scanner): number | undefined {
+	const ms = scan.maybeDuration();
+	if (ms !== undefined && ms > MAX_WAIT_MS) {
+		throw scan.error(`a wait lasts at most ${MAX_WAIT_MS / 1000}s.`);
+	}
+	return ms;
+}
+
+/** A hover; with a time such as 1.5s the pointer rests there that long, as a tooltip needs, before the next step. */
+function move(scan: Scanner): Line {
+	const step: BatchStep = { do: "move", ...scan.point("move") };
+	const ms = duration(scan);
+	return scan.end(
+		ms === undefined ? { kind: "step", step } : { kind: "steps", steps: [step, { do: "pause", ms, rest: true }] },
+	);
+}
+
+function click(scan: Scanner, times?: number): BatchStep {
 	const point = scan.point("click");
 	let button: MouseButton | undefined;
-	let clicks: number | undefined;
+	let clicks: number | undefined = times;
 	let modifiers: Modifier[] | undefined;
 	while (!scan.atEnd()) {
 		const word = scan.token().toLowerCase();
 		const pressed = lookup(BUTTONS, word);
-		const times = lookup(CLICKS, word);
+		// `clicks=2` as the JSON field reads, beside x2 and double.
+		const times = lookup(CLICKS, word.replace(/^clicks?=(\d)$/, "x$1"));
 		const held = word.split("+").map((name) => lookup(MODIFIERS, name));
 		if (pressed !== undefined && button === undefined) {
 			button = pressed;
@@ -220,11 +296,19 @@ function scroll(scan: Scanner): BatchStep {
 	if (by !== undefined) {
 		return scan.end({ do: "scroll", ...at, dx: by.x, dy: by.y });
 	}
-	const dy = scan.token();
-	if (!NUMBER.test(dy)) {
-		throw scan.error("scroll needs an amount after the point: dy (negative is down) or dx,dy, as in scroll 1,2 -5.");
+	const amounts: { dx?: number; dy?: number } = {};
+	while (!scan.atEnd() || Object.keys(amounts).length === 0) {
+		// A bare amount is dy; `dx=10` and `dy=-5` name theirs, as the JSON fields do.
+		const word = scan.atEnd() ? "" : scan.token();
+		const [, axis = "dy", amount = word] = /^(dx|dy)=(.*)$/i.exec(word) ?? [];
+		if (!NUMBER.test(amount)) {
+			throw scan.error(
+				"scroll needs an amount after the point: dy (negative is down) or dx,dy, as in scroll 1,2 -5.",
+			);
+		}
+		amounts[axis.toLowerCase() === "dx" ? "dx" : "dy"] = Number(amount);
 	}
-	return scan.end({ do: "scroll", ...at, dy: Number(dy) });
+	return { do: "scroll", ...at, ...amounts };
 }
 
 function key(scan: Scanner): BatchStep {

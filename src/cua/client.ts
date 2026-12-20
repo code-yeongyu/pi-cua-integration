@@ -17,7 +17,7 @@ import {
 	type UiTree,
 } from "./responses.js";
 
-/** A sandbox by name, or the host; background leaves the host's front app to the user (localhost.background). */
+/** A sandbox by name, or the host; background leaves the host's front app and pointer to the user (localhost.background). */
 export type Target =
 	{ readonly kind: "sandbox"; readonly name: string } | { readonly kind: "localhost"; readonly background: boolean };
 
@@ -34,7 +34,7 @@ function encodeTarget(target: Target): Record<string, unknown> {
 	if (target.kind === "sandbox") {
 		return { target_kind: "sandbox", target_name: target.name };
 	}
-	return target.background ? { target_kind: "localhost", background: true } : { target_kind: "localhost" };
+	return { target_kind: "localhost", background: target.background };
 }
 
 export interface CuaClient {
@@ -51,7 +51,7 @@ export interface CuaClient {
 	}): Promise<{ name: string }>;
 	stopSandbox(name: string): Promise<void>;
 	listSandboxes(): Promise<ReadonlyArray<SandboxSummary>>;
-	screenshot(target: Target): Promise<ScreenshotResult>;
+	screenshot(target: Target, timeoutMs?: number): Promise<ScreenshotResult>;
 	click(
 		target: Target,
 		input: {
@@ -126,8 +126,8 @@ export function createCuaClient(daemon: DaemonHandle): CuaClient {
 		async listSandboxes() {
 			return decodeListSandboxesResult(await daemon.call("list_sandboxes"));
 		},
-		async screenshot(target) {
-			return decodeScreenshotResult(await daemon.call("screenshot", encodeTarget(target)));
+		async screenshot(target, timeoutMs) {
+			return decodeScreenshotResult(await daemon.call("screenshot", encodeTarget(target), timeoutMs));
 		},
 		async click(target, input) {
 			return act("click", target, {

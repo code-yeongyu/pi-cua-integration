@@ -43,7 +43,7 @@ describe("createScrollTool", () => {
 		await tool.execute("call-1", { x: 100, y: 200, dx: 1, dy: -3 }, undefined, undefined, {} as never);
 		// then
 		expect(client.scroll).toHaveBeenCalledWith(
-			{ kind: "localhost", background: false },
+			{ kind: "localhost", background: true },
 			{ x: 100, y: 200, scrollX: 1, scrollY: -3, screenshot: true },
 		);
 	});

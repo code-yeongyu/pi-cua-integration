@@ -66,14 +66,25 @@ describe("cua pointer requests", () => {
 		{
 			tool: "cua_move",
 			params: { x: 640, y: 12, screenshot: false },
-			call: { method: "move", params: { target_kind: "localhost", x: 640, y: 12, screenshot: false } },
+			call: {
+				method: "move",
+				params: { target_kind: "localhost", background: true, x: 640, y: 12, screenshot: false },
+			},
 		},
 		{
 			tool: "cua_drag",
 			params: { from: { x: 100, y: 200 }, to: { x: 100, y: 420 } },
 			call: {
 				method: "drag",
-				params: { target_kind: "localhost", from_x: 100, from_y: 200, to_x: 100, to_y: 420, screenshot: true },
+				params: {
+					target_kind: "localhost",
+					background: true,
+					from_x: 100,
+					from_y: 200,
+					to_x: 100,
+					to_y: 420,
+					screenshot: true,
+				},
 			},
 		},
 		{
@@ -83,6 +94,7 @@ describe("cua pointer requests", () => {
 				method: "click",
 				params: {
 					target_kind: "localhost",
+					background: true,
 					x: 5,
 					y: 6,
 					button: "left",
@@ -107,16 +119,23 @@ describe("cua pointer requests", () => {
 });
 
 describe("cua input and the front app", () => {
-	it("#given localhost.background in the config #when a click runs #then the daemon is told to leave the front app to the user", async () => {
-		// given
-		const { daemon, calls } = fakeDaemon(() => ({ ok: true }));
-		const config = normalizeConfig({ mode: "localhost", localhost: { background: true } });
-		const tools = localhostTools(daemon, new ActionGuard(), config);
-		// when
-		await run(tools, "cua_click", { x: 5, y: 6, screenshot: false });
-		// then
-		expect(calls[0]?.params["background"]).toBe(true);
-	});
+	it.each([
+		{ localhost: {}, background: true },
+		{ localhost: { background: true }, background: true },
+		{ localhost: { background: false }, background: false },
+	])(
+		"#given localhost settings $localhost #when a click runs #then the daemon is told whether to leave the front app and the pointer to the user",
+		async ({ localhost, background }) => {
+			// given
+			const { daemon, calls } = fakeDaemon(() => ({ ok: true }));
+			const config = normalizeConfig({ mode: "localhost", localhost });
+			const tools = localhostTools(daemon, new ActionGuard(), config);
+			// when
+			await run(tools, "cua_click", { x: 5, y: 6, screenshot: false });
+			// then
+			expect(calls[0]?.params["background"]).toBe(background);
+		},
+	);
 
 	it("#given a click whose app the daemon brought to the front #when it runs #then the result says so after the click", async () => {
 		// given
@@ -183,4 +202,40 @@ describe("cua action ordering", () => {
 		// then
 		expect(calls.map((call) => call.method)).toEqual(["key", "type"]);
 	});
+});
+
+describe("cua_click with done", () => {
+	it.each([
+		{ case: "an end that changed 2% of the window", end: { window_change: 0.02 }, ends: true },
+		{
+			case: "an end with a button no step names",
+			end: { window_change: 0.66, new_buttons: ["Accept all"] },
+			ends: false,
+		},
+	])(
+		"#given done and $case #when the click runs #then it goes as a one-step batch with a settled screenshot and ends the run only when its end looks finished",
+		async ({ end, ends }) => {
+			// given
+			const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, ms: 4 }], ...end }));
+			const tools = localhostTools(daemon, new ActionGuard());
+			// when
+			const result = await run(tools, "cua_click", { x: 120, y: 340, done: "DONE" });
+			// then
+			expect(calls).toEqual([
+				{
+					method: "batch",
+					params: {
+						target_kind: "localhost",
+						app: undefined,
+						background: true,
+						on_dialog: undefined,
+						steps: [{ do: "click", x: 120, y: 340, button: "left", clicks: 1, modifiers: [] }],
+						screenshot: true,
+					},
+					timeoutMs: 60_000,
+				},
+			]);
+			expect(result.terminate === true).toBe(ends);
+		},
+	);
 });

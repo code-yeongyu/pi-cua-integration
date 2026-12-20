@@ -1,8 +1,12 @@
 /**
- * Python that loads the daemon with a fake accessibility API, a fake host and a fake clock, so nothing reaches the
- * real desktop or reads the real pointer, and no wait takes real time. The latest screenshot covers 2560x1662
- * points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2). As in AppKit, a sheet attached to
- * the window is the app's focused window while it is open; BenchLab (pid 42) is in front unless a test says otherwise.
+ * Python that loads the daemon with a fake accessibility API, a fake host, a fake SkyLight and a fake clock, so nothing
+ * reaches the real desktop or reads the real pointer, and no wait takes real time. The latest screenshot covers
+ * 2560x1662 points at 1280x831 pixels, so a point (x, y) shows at pixel (x // 2, y // 2). As in AppKit, a sheet
+ * attached to the window is the app's focused window while it is open; BenchLab (pid 42) is in front unless a test
+ * says otherwise, and its window (number 7001) covers the screen, under the windows of `above`. A SkyLight event names
+ * its window and its points inside that window. The user's pointer rests at (900, 700) and reads where it was last put,
+ * or for `lag` reads after a move where it was before, as the window server places a posted move a moment later; what
+ * the user does to it happens at times on the fake clock it shares with the daemon (`schedule`).
  */
 export const AX_FAKES = `
 import asyncio
@@ -43,7 +47,9 @@ class FakeAx:
 		self.focus = focus
 		self.pending = []
 		self.front = 42
-		self.under = daemon.ax_api.ScreenWindow(42, "BenchLab", 0, (0.0, 0.0, 2560.0, 1662.0))
+		self.number = 7001
+		self.under = daemon.ax_api.ScreenWindow(42, "BenchLab", 0, (0.0, 0.0, 2560.0, 1662.0), self.number)
+		self.above = []
 		self.apps_with_windows = {"BenchLab": 42}
 
 	def later(self, reads, change):
@@ -71,8 +77,19 @@ class FakeAx:
 	def apps(self):
 		return dict(self.apps_with_windows)
 
-	def window_at(self, x, y):
-		return self.under
+	def pid(self, app):
+		if app not in self.apps_with_windows:
+			raise daemon.ax_api.AppNotFoundError(app, sorted(self.apps_with_windows))
+		return self.apps_with_windows[app]
+
+	def application(self, pid):
+		return El("AXApplication", AXFocusedWindow=self.window, AXFocusedUIElement=self.focus, AXWindows=[self.window])
+
+	def window_number(self, element):
+		return self.number if element is self.window else getattr(element, "number", None)
+
+	def windows_at(self, x, y):
+		return [shown for shown in (*self.above, self.under) if shown.holds(x, y)]
 
 	def activate(self, pid, frame):
 		events.append(["activate", pid, frame])
@@ -108,6 +125,74 @@ class FakeHost:
 	async def keypress(self, keys):
 		events.append(["key", keys])
 
+def inside(window, at):
+	return [at[0] - window.frame[0], at[1] - window.frame[1]]
+
+class FakeSky:
+	def click(self, window, at, button, count, flags):
+		events.append(["sky click", window.number, inside(window, at), button, count, flags])
+
+	def drag(self, window, path, flags):
+		events.append(["sky drag", window.number, inside(window, path[0]), inside(window, path[1])])
+
+	def scroll(self, window, at, delta):
+		events.append(["sky scroll", window.number, inside(window, at), list(delta)])
+
+	def key(self, pid, code, down, flags):
+		events.append(["sky key", pid, code, down, flags])
+
+	def text(self, pid, text, gap_s):
+		events.append(["sky text", pid, text])
+
+	def prime(self, pid, number, full):
+		events.append(["sky prime", pid, number, full])
+		return True
+
+class FakePointer:
+	def __init__(self, ax, clock):
+		self.ax = ax
+		self.clock = clock
+		self.at = (900.0, 700.0)
+		self.down = False
+		self.shown = {}
+		self.schedule = []
+		self.lag = 0
+		self.lagging = 0
+		self.was = self.at
+
+	def where(self):
+		self.happen()
+		if self.lagging:
+			self.lagging -= 1
+			return self.was
+		return self.at
+
+	def move(self, at):
+		events.append(["pointer", [round(at[0]), round(at[1])]])
+		self.was, self.at, self.lagging = self.at, at, self.lag
+
+	def held(self):
+		return self.down
+
+	def front(self):
+		self.happen()
+		return self.ax.front
+
+	def windows(self, pid):
+		self.happen()
+		return frozenset(self.shown.get(pid, ()))
+
+	def now(self):
+		return self.clock.t
+
+	def sleep(self, seconds):
+		self.clock.t += seconds
+
+	def happen(self):
+		for item in [item for item in self.schedule if item[0] <= self.clock.t]:
+			self.schedule.remove(item)
+			item[1]()
+
 class FakeClock:
 	def __init__(self):
 		self.t = 0.0
@@ -129,12 +214,17 @@ def screen(changed=()):
 		cells[cell] = 200
 	return bytes(cells)
 
-def host_daemon(ax, screens=(), host=None):
+def host_daemon(ax, screens=(), host=None, sky=None):
 	class TestDaemon(daemon.Daemon):
 		def __init__(self):
 			super().__init__()
 			self._ax = daemon.ax_session.AxSession(lambda: ax)
 			self._clock = FakeClock()
+			self.pointer = FakePointer(ax, self._clock)
+			loan = daemon.host_background.pointer_loan.PointerLoan(self.pointer, watch=False)
+			self._background = daemon.host_background.BackgroundDesk(
+				self._ax, lambda: sky or FakeSky(), lambda seconds: None, loan
+			)
 			self._screens.remember("localhost:", frame("seen"))
 			self.host = host or FakeHost()
 			self._where = getattr(self.host, "where", lambda: None)
@@ -177,7 +267,7 @@ apply.on_press = lambda: group.children.append(saved)
 window = El("AXWindow", group, AXTitle="Settings", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
 ax = FakeAx(window, focus=field)
 test_daemon = host_daemon(ax)
-localhost = {"target_kind": "localhost"}
+localhost = {"target_kind": "localhost", "background": False}
 `;
 
 /**
@@ -245,6 +335,14 @@ class ListHost(FakeHost):
 		events.append(["up", x, y])
 		self.tasks.drop(self.pressed, (x, y))
 
+class ListSky(FakeSky):
+	def __init__(self, tasks):
+		self.tasks = tasks
+
+	def drag(self, window, path, flags):
+		super().drag(window, path, flags)
+		self.tasks.drop(*path)
+
 tasks = FakeList(["Send invites", "Print slides", "Update roster", "Order lunch", "Test projector"])
 status = El("AXStaticText", AXDescription="Status", AXValue="", AXPosition=(180.0, 405.0), AXSize=(200.0, 20.0))
 done = El("AXButton", AXTitle="Done", AXPosition=(60.0, 400.0), AXSize=(100.0, 30.0),
@@ -252,6 +350,6 @@ done = El("AXButton", AXTitle="Done", AXPosition=(60.0, 400.0), AXSize=(100.0, 3
 scroll = El("AXScrollArea", tasks.table, AXPosition=(60.0, 200.0), AXSize=(420.0, 250.0))
 window = El("AXWindow", scroll, done, status, AXTitle="BenchLab", AXPosition=(0.0, 0.0), AXSize=(800.0, 600.0))
 ax = FakeAx(window, focus=tasks.table)
-test_daemon = host_daemon(ax, host=ListHost(tasks))
-localhost = {"target_kind": "localhost"}
+test_daemon = host_daemon(ax, host=ListHost(tasks), sky=ListSky(tasks))
+localhost = {"target_kind": "localhost", "background": False}
 `;

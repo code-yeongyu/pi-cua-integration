@@ -3,34 +3,53 @@ import { CuaScriptError } from "../cua/errors.js";
 
 /** A quote opens a quoted value only at the start or after one of these, so the one in Don't is text. */
 const OPENERS = " \t\r\n;=,(";
+/**
+ * A quote closes it only before one of these or the end, so `type '11:00; key Tab; type '12:00` types a leading
+ * apostrophe twice rather than reading one value across steps; a quote with no such close is text.
+ */
+const CLOSERS = " \t\r\n;,)";
 const ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t", r: "\r", '"': '"', "'": "'", "\\": "\\" };
 const POINT = /^\(?\s*(-?\d+)(?:\s*,\s*|\s+)(-?\d+)\s*\)?(?=\s|$)/;
+const DURATION = /^(\d+(?:\.\d+)?)(ms|s)(?=\s|$)/i;
+
+/** Where the quote opened at `open` closes, or -1 when nothing closes it (then the quote is text). */
+function closingQuote(text: string, open: number): number {
+	const quote = text[open];
+	for (let at = open + 1; at < text.length; at++) {
+		const char = text[at];
+		if (char === "\\") {
+			at++;
+		} else if (char === quote && CLOSERS.includes(text[at + 1] ?? " ")) {
+			return at;
+		}
+	}
+	return -1;
+}
+
+/** One step's text, and whether a ";" (not a line break) ended the text before it. */
+export interface Piece {
+	readonly text: string;
+	readonly afterSemicolon: boolean;
+}
 
 /** A script's steps: split at line breaks and at ";" outside quotes, trimmed, blank ones dropped. */
-export function splitSteps(source: string): string[] {
-	const parts: string[] = [];
+export function splitSteps(source: string): Piece[] {
+	const parts: Piece[] = [];
 	let start = 0;
-	let quote: string | undefined;
+	let afterSemicolon = false;
 	for (let at = 0; at < source.length; at++) {
 		const char = source[at] ?? "";
-		if (quote !== undefined) {
-			if (char === "\\") {
-				at++;
-			} else if (char === quote) {
-				quote = undefined;
-			}
-		} else if ((char === '"' || char === "'") && OPENERS.includes(source[at - 1] ?? " ")) {
-			quote = char;
+		if ((char === '"' || char === "'") && OPENERS.includes(source[at - 1] ?? " ")) {
+			const close = closingQuote(source, at);
+			at = close < 0 ? at : close;
 		} else if (char === ";" || char === "\n") {
-			parts.push(source.slice(start, at));
+			parts.push({ text: source.slice(start, at).trim(), afterSemicolon });
+			afterSemicolon = char === ";";
 			start = at + 1;
 		}
 	}
-	if (quote !== undefined) {
-		throw new CuaScriptError(`The script has a ${quote} quote that is not closed. Nothing was run.`);
-	}
-	parts.push(source.slice(start));
-	return parts.map((part) => part.trim()).filter((part) => part !== "");
+	parts.push({ text: source.slice(start).trim(), afterSemicolon });
+	return parts.filter((part) => part.text !== "");
 }
 
 /** Reads one step left to right; every error names the step and says that nothing ran. */
@@ -95,22 +114,20 @@ export class Scanner {
 	quoted(): string | undefined {
 		this.#skip();
 		const quote = this.#char();
-		if (quote !== '"' && quote !== "'") {
+		const close = quote === '"' || quote === "'" ? closingQuote(this.#text, this.#at) : -1;
+		if (close < 0) {
 			return undefined;
 		}
 		let value = "";
-		for (let at = this.#at + 1; at < this.#text.length; at++) {
+		for (let at = this.#at + 1; at < close; at++) {
 			const char = this.#text[at] ?? "";
-			if (char === quote) {
-				this.#at = at + 1;
-				return value;
-			}
 			const next = this.#text[at + 1] ?? "";
 			const escaped = char === "\\" && Object.hasOwn(ESCAPES, next) ? ESCAPES[next] : undefined;
 			value += escaped ?? char;
 			at += escaped === undefined ? 0 : 1;
 		}
-		throw this.error(`its ${quote} quote is not closed.`);
+		this.#at = close + 1;
+		return value;
 	}
 
 	/** A value: a quoted string, or else the rest of the step. */
@@ -162,6 +179,17 @@ export class Scanner {
 		}
 		this.#at += match[0].length;
 		return { x: Number(match[1]), y: Number(match[2]) };
+	}
+
+	/** A time such as 1.5s or 500ms, in whole milliseconds, if one comes next; it is read when it does. */
+	maybeDuration(): number | undefined {
+		this.#skip();
+		const match = DURATION.exec(this.#text.slice(this.#at));
+		if (match === null) {
+			return undefined;
+		}
+		this.#at += match[0].length;
+		return Math.round(Number(match[1]) * (match[2]?.toLowerCase() === "s" ? 1000 : 1));
 	}
 
 	#until(stop: string): string {

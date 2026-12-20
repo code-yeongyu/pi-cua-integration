@@ -1,7 +1,7 @@
 import type { CuaClient } from "../cua/client.js";
 import type { ExtensionAPI, ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
-import type { ActionGuard } from "./action-guard.js";
+import { type ActionGuard, skippingRepeats } from "./action-guard.js";
 import { createAxActTool } from "./ax-act.js";
 import { createBatchTool } from "./batch.js";
 import { createClickTool } from "./click.js";
@@ -38,7 +38,7 @@ export function buildAllTools(options: ToolRegistrationOptions): ReadonlyArray<T
 		createUiTreeTool(manager, client),
 		createAxActTool(manager, client, guard),
 		createBatchTool(manager, client, guard),
-	];
+	].map((tool) => skippingRepeats(tool, guard));
 }
 
 export function registerAllTools(pi: ExtensionAPI, options: ToolRegistrationOptions): void {

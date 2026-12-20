@@ -23,7 +23,7 @@ export function createMoveTool(manager: SandboxManager, client: CuaClient, guard
 		name: "cua_move",
 		label: "Cua: move pointer",
 		description:
-			"Move the pointer to (x, y) without clicking, to hover: reveal toolbars, tooltips or menus that open on hover. Returns a screenshot once the screen settles unless screenshot is false.",
+			"Move the pointer to (x, y) without clicking, to hover: reveal toolbars, tooltips or menus that open on hover. On a macOS host in the background (localhost.background) it borrows the user's pointer: it rests there until the app shows a tooltip or menu (at most 2 s), the screenshot is taken, and the pointer goes back to where the user left it, so what the hover showed goes away again. To click something a hover shows, hover and click in one cua_batch (`move 120,40; click 300,90`). Refused when another window covers the point. Returns a screenshot once the screen settles unless screenshot is false.",
 		parameters: MoveParams,
 		executionMode: "sequential",
 		async execute(_toolCallId, params) {

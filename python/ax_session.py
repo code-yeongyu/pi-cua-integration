@@ -11,11 +11,11 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from . import ax_ids, ax_tree, ax_walk
-from .ax_api import Api, AxCallError, Scope
+from .ax_api import Api, AxCallError, Frame, Scope
 from .ax_tree import ElementError
 from .screen_geometry import Geometry
 
@@ -24,6 +24,7 @@ MAX_NODES: Final = 2000
 # A read of fewer elements than this, or with an empty group, looks unfinished right after its app came to the front.
 SPARSE_NODES: Final = 10
 SPARSE_SETTLE_S: Final = 0.25
+WINDOW_CHROME: Final = frozenset({"AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,8 @@ class Snapshot:
 	notes: tuple[str, ...]
 	placed: bool
 	hollow: int = 0
+	# The lines whose text was clipped, with that text whole: a query's matches show these.
+	whole: dict[str, str] = field(default_factory=dict)
 
 	@property
 	def sparse(self) -> bool:
@@ -95,6 +98,11 @@ class AxSession:
 	def latest(self) -> dict[str, str] | None:
 		return self._history.get(self._revision)
 
+	@property
+	def listed(self) -> frozenset[str]:
+		"""Every id a kept revision lists: the elements a model was shown lately, also those a sheet hid since."""
+		return frozenset(element_id for lines in self._history.values() for element_id in lines)
+
 	def tree(self, request: TreeRequest, snapshot: Snapshot) -> dict[str, Any]:
 		"""Answer cua_ui_tree with a read of its window; later actions and batch steps read the same app's window."""
 		self.app = request.app
@@ -109,7 +117,12 @@ class AxSession:
 		nodes = self._ids.publish(scope, walk.nodes)
 		place = _placer(geometry)
 		lines = {element_id: ax_tree.line(node, element_id, place) for element_id, node in nodes.items()}
-		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None, walk.hollow)
+		whole = {
+			element_id: full
+			for element_id, node in nodes.items()
+			if (full := ax_tree.line(node, element_id, place, ax_tree.FULL_TEXT_LIMIT)) != lines[element_id]
+		}
+		return Snapshot(scope, nodes, lines, walk.notes, geometry is not None, walk.hollow, whole)
 
 	def answer(self, snapshot: Snapshot, *, since: int | None, query: str | None = None) -> dict[str, Any]:
 		"""Make a snapshot the latest revision, and describe it: every line, or the lines changed since a revision."""
@@ -125,7 +138,8 @@ class AxSession:
 		if query is not None:
 			head += f", {sum(map(wanted, lines))} matching {ax_tree.quote(query)}"
 		if base is None:
-			body = [line for element_id, line in lines.items() if wanted(element_id)]
+			show = lines if query is None else {**lines, **snapshot.whole}
+			body = [show[element_id] for element_id in lines if wanted(element_id)]
 			if since is not None:
 				head += f"; revision {since} is no longer kept, so all of them follow"
 		else:
@@ -136,18 +150,20 @@ class AxSession:
 			notes.append(f"Not every element was read: {'; '.join(snapshot.notes)}. Pass maxNodes (up to {MAX_NODES}).")
 		if not snapshot.placed:
 			notes.append("Coordinates are missing: no screenshot of the host could be taken.")
-		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision}
+		if query is None and any(element_id in snapshot.whole for element_id in lines if wanted(element_id)):
+			notes.append("A text ending in ... is longer: pass query with a word from it to read it whole.")
+		return {"text": "\n".join([f"{head}.", *notes, *body]), "revision": revision, "sparse": snapshot.sparse}
 
-	def resolve(self, target: str | ax_tree.Selector, app: str | None) -> ax_tree.Node:
+	def resolve(self, target: str | ax_tree.Selector, app: str | None, action: str | None = None) -> ax_tree.Node:
 		"""The element an action means, read now: the one an id names if it still has its role and name, or the one
-		match."""
+		match (of several, the one that takes the action, as a field beside its label takes a value)."""
 		api = self.api
 		with api.pool():
 			match target:
 				case str() as element_id:
 					return self._listed_node(api, element_id, app)
 				case ax_tree.Selector() as selector:
-					return self._only_match(api, selector, app)
+					return self._only_match(api, selector, app, action)
 
 	def find(
 		self, selector: ax_tree.Selector, app: str | None, element_id: str | None = None, *, itself: bool = False
@@ -169,6 +185,14 @@ class AxSession:
 		with api.pool():
 			return api.scope(app)
 
+	def window_frame(self, app: str | None) -> Frame | None:
+		"""Where the focused window of the app (the frontmost app's when None) is, in target points."""
+		api = self.api
+		with api.pool():
+			values = api.read(api.scope(app).roots[-1], ("AXPosition", "AXSize"))
+		position, size = values.get("AXPosition"), values.get("AXSize")
+		return None if position is None or size is None else (*position, *size)
+
 	def named_app(self, text: str) -> str | None:
 		"""The one app with a window whose name the text has as a word of its own, case and all, as BenchLab in
 		"BenchLab is open"; None when it names none or several."""
@@ -185,7 +209,7 @@ class AxSession:
 	def _listed(self, element_id: str) -> ax_ids.Listed:
 		listed = self._ids.get(element_id)
 		if listed is None:
-			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
+			raise ElementError(f"{element_id} is not in the latest accessibility tree; read the tree again.")
 		return listed
 
 	def _remember(self, lines: dict[str, str]) -> int:
@@ -211,18 +235,35 @@ class AxSession:
 		if node is None:
 			node = ax_ids.locate(listed, *self._walk(api, app))
 		if node is None and unread is not None:
-			raise ElementError(f"{element_id} ({was}) cannot be read any more ({unread}); call cua_ui_tree again.") from unread
+			raise ElementError(f"{element_id} ({was}) cannot be read any more ({unread}); read the tree again.") from unread
 		if node is None:
-			raise ElementError(f"{element_id} is not in the latest cua_ui_tree; call cua_ui_tree again.")
+			raise ElementError(f"{element_id} is not in the latest accessibility tree; read the tree again.")
 		if (node.role, node.name) != (listed.role, listed.name):
-			raise ElementError(f"{element_id} was {was} but is now {ax_tree.label(node)}; call cua_ui_tree again.")
+			raise ElementError(f"{element_id} was {was} but is now {ax_tree.label(node)}; read the tree again.")
 		return node
 
-	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:
+	def _only_match(
+		self, api: Api, selector: ax_tree.Selector, app: str | None, action: str | None = None
+	) -> ax_tree.Node:
 		"""The one element a selector means; an exact name match wins over names that only contain it."""
-		found = [node for node in self._walk(api, app)[1] if selector.matches(node)]
+		name = selector.name
+		# A window's own close, minimize and zoom buttons answer to a name only when it is theirs exactly: `press
+		# button "Close"` means the app's Close, and pressing the window's close button by a loose match shuts the window.
+		nodes = [
+			node
+			for node in self._walk(api, app)[1]
+			if node.subrole not in WINDOW_CHROME or name is None or ax_tree.fold(node.name) == ax_tree.fold(name)
+		]
+		found = [node for node in nodes if selector.matches(node)]
+		if not found and name is not None and ax_tree.fold(selector.role or "").removeprefix("ax") == "button":
+			# What looks like a button on screen may be listed as another pressable role (a mail row as a checkbox).
+			named = ax_tree.Selector(name=name, value=selector.value)
+			found = [node for node in nodes if named.matches(node) and "press" in node.actions]
 		exact = [node for node in found if selector.name is not None and ax_tree.fold(node.name) == ax_tree.fold(selector.name)]
 		chosen = exact if len(exact) == 1 else found
+		taking = [node for node in chosen if action in node.actions]
+		if len(chosen) > 1 and len(taking) == 1:
+			return taking[0]
 		if len(chosen) == 1:
 			return chosen[0]
 		if not chosen:

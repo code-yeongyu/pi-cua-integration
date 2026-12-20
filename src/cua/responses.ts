@@ -38,10 +38,15 @@ export interface ShellResult {
 	readonly exitCode: number;
 }
 
-/** A window's accessibility tree as text, its revision for a later `since`, and whether its app came to the front. */
+/**
+ * A window's accessibility tree as text, its revision for a later `since`, whether the read looks sparse (few
+ * elements, or a group with nothing listed in it, so the screen shows more than it), and whether its app came to the
+ * front.
+ */
 export interface UiTree {
 	readonly text: string;
 	readonly revision: number;
+	readonly sparse: boolean;
 	readonly front: string | undefined;
 }
 
@@ -65,7 +70,9 @@ export type BatchScreen =
 
 /**
  * A batch's steps that ran, in order, what the tree and the screen showed at its end, and a dialog left open with the
- * button names on_dialog could answer it with (of a permission request, only the one that denies it).
+ * button names on_dialog could answer it with (of a permission request, only the one that denies it). Once every step
+ * ran: the share of the target window that changed after the last action, when the batch looked before it, and the
+ * buttons the end shows that no earlier tree listed and no step names.
  */
 export interface BatchResult {
 	readonly steps: ReadonlyArray<StepOutcome>;
@@ -74,6 +81,8 @@ export interface BatchResult {
 	readonly screen: BatchScreen;
 	readonly dialog: string | undefined;
 	readonly dialogAnswers: ReadonlyArray<string>;
+	readonly windowChange: number | undefined;
+	readonly newButtons: ReadonlyArray<string>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -115,6 +124,17 @@ function isSettleOutcome(value: unknown): value is SettleOutcome {
 
 function optionalString(value: unknown, method: string, field: string): string | undefined {
 	return value === undefined ? undefined : expectString(value, method, field);
+}
+
+function expectBoolean(value: unknown, method: string, field: string): boolean {
+	if (typeof value !== "boolean") {
+		throw new Error(`Invalid cua daemon response for ${method}: expected boolean field '${field}'`);
+	}
+	return value;
+}
+
+function optionalNumber(value: unknown, method: string, field: string): number | undefined {
+	return value === undefined ? undefined : expectNumber(value, method, field);
 }
 
 function optionalStrings(value: unknown, method: string, field: string): ReadonlyArray<string> {
@@ -212,6 +232,7 @@ export function decodeUiTree(value: unknown): UiTree {
 	return {
 		text: expectString(record["text"], "ui_tree", "text"),
 		revision: expectNumber(record["revision"], "ui_tree", "revision"),
+		sparse: expectBoolean(record["sparse"], "ui_tree", "sparse"),
 		front: optionalString(record["front"], "ui_tree", "front"),
 	};
 }
@@ -229,6 +250,8 @@ export function decodeBatchResult(value: unknown): BatchResult {
 		screen: decodeBatchScreen(record),
 		dialog: optionalString(record["dialog"], "batch", "dialog"),
 		dialogAnswers: optionalStrings(record["dialog_answers"], "batch", "dialog_answers"),
+		windowChange: optionalNumber(record["window_change"], "batch", "window_change"),
+		newButtons: optionalStrings(record["new_buttons"], "batch", "new_buttons"),
 	};
 }
 
