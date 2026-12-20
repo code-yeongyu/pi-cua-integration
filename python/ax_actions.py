@@ -154,6 +154,10 @@ def _pick(api: Api, node: ax_tree.Node, value: str, waiting: Waiting) -> str:
 		raise ElementError(f"{shown} has no single item {ax_tree.quote(value)}; its items are {titles}.")
 	item, title = chosen[0]
 	api.perform(item, "AXPress")
+	if not _poll(waiting, lambda: _child_menu(api, node.element) is None):
+		# A web pop-up's menu (Chromium, Electron) can let a press that lands while it is still opening go by.
+		with contextlib.suppress(AxCallError):
+			api.perform(item, "AXPress")
 	return _chosen(api, node, menu, title, waiting)
 
 

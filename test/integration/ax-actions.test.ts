@@ -297,10 +297,36 @@ result = act({"id": "e4", "action": "set_value", "value": "High"})
 			events: [
 				["perform", "Priority", "AXPress"],
 				["perform", "High", "AXPress"],
+				["perform", "High", "AXPress"],
 				["perform", "AXMenu", "AXCancel"],
 			],
 			step: { ok: false, ms: expect.any(Number), error: expect.stringContaining("kept its menu open") },
 		});
+	});
+
+	it("#given a web pop-up whose menu lets the first press on its item go by #when set_value picks the item #then it is pressed again and the pop-up shows it", async () => {
+		// given
+		const source = `${ACT}
+daemon.action_batch.ax_actions.MENU_WAIT_S = 0.05
+presses = []
+
+def take():
+	presses.append(1)
+	if len(presses) == 2:
+		priority.children.clear()
+		priority.attributes["AXValue"] = "High"
+
+menu = El("AXMenu", El("AXMenuItem", AXTitle="High", on_press=take))
+priority.on_press = lambda: priority.children.append(menu)
+run(test_daemon.handle_ui_tree(localhost))
+result = act({"id": "e4", "action": "set_value", "value": "High"})
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps([[step["ok"], step.get("detail")] for step in result["steps"]]))\n`,
+		);
+		// then
+		expect(result).toEqual([[true, 'Picked "High" in AXPopUpButton "Priority".']]);
 	});
 
 	it.each([
