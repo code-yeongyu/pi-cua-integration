@@ -117,6 +117,10 @@ export function parseScript(source: string): Script {
 				return unreachable(line);
 		}
 	}
+	if (steps.length === 0 && app === undefined && done !== undefined) {
+		// Only a done line, once the work is done: end the run without acting.
+		steps.push({ do: "pause", ms: 0, rest: true });
+	}
 	if (steps.length === 0 && app !== undefined) {
 		// Only options, as `app Mail; shot`: bring the app up and look.
 		steps.push({ do: "app", app });
@@ -180,7 +184,9 @@ function parseLine(scan: Scanner): Line {
 function act(scan: Scanner, verb: string, action: AxAction): BatchStep {
 	const target = element(scan, verb);
 	const missing = `${verb} needs a value after the element, as in ${verb} e6 High.`;
-	const value = action === "set_value" ? scan.value(missing) : undefined;
+	// `set e6` with nothing after it empties the field; a pick still needs the item.
+	const empties = verb === "set" && scan.atEnd();
+	const value = action === "set_value" ? (empties ? "" : scan.value(missing)) : undefined;
 	return scan.end({ do: "ax_act", ...target, action, value });
 }
 
