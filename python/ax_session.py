@@ -24,6 +24,7 @@ MAX_NODES: Final = 2000
 # A read of fewer elements than this, or with an empty group, looks unfinished right after its app came to the front.
 SPARSE_NODES: Final = 10
 SPARSE_SETTLE_S: Final = 0.25
+WINDOW_CHROME: Final = frozenset({"AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,11 +244,18 @@ class AxSession:
 
 	def _only_match(self, api: Api, selector: ax_tree.Selector, app: str | None) -> ax_tree.Node:
 		"""The one element a selector means; an exact name match wins over names that only contain it."""
-		nodes = self._walk(api, app)[1]
+		name = selector.name
+		# A window's own close, minimize and zoom buttons answer to a name only when it is theirs exactly: `press
+		# button "Close"` means the app's Close, and pressing the window's close button by a loose match shuts the window.
+		nodes = [
+			node
+			for node in self._walk(api, app)[1]
+			if node.subrole not in WINDOW_CHROME or name is None or ax_tree.fold(node.name) == ax_tree.fold(name)
+		]
 		found = [node for node in nodes if selector.matches(node)]
-		if not found and selector.name is not None and ax_tree.fold(selector.role or "").removeprefix("ax") == "button":
+		if not found and name is not None and ax_tree.fold(selector.role or "").removeprefix("ax") == "button":
 			# What looks like a button on screen may be listed as another pressable role (a mail row as a checkbox).
-			named = ax_tree.Selector(name=selector.name, value=selector.value)
+			named = ax_tree.Selector(name=name, value=selector.value)
 			found = [node for node in nodes if named.matches(node) and "press" in node.actions]
 		exact = [node for node in found if selector.name is not None and ax_tree.fold(node.name) == ax_tree.fold(selector.name)]
 		chosen = exact if len(exact) == 1 else found

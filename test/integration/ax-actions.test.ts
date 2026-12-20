@@ -57,6 +57,22 @@ result = act({"name": "Summary", "role": "AXRadioButton", "action": "press"})
 		},
 	);
 
+	it("#given only a window's close button whose name contains Close #when a step presses button Close #then nothing is pressed and the step fails, so the window stays open", async () => {
+		// given
+		const source = `${ACT}
+chrome = El("AXButton", AXSubrole="AXCloseButton", AXDescription="close button", AXPosition=(10.0, 10.0), AXSize=(14.0, 14.0))
+group.children.append(chrome)
+run(test_daemon.handle_ui_tree(localhost))
+result = act({"name": "Close", "role": "button", "action": "press"})
+`;
+		// when
+		const result = await runPythonSnippet(
+			`${source}print(json.dumps({"events": events, "ok": [step["ok"] for step in result["steps"]], "error": result["steps"][0].get("error")}))\n`,
+		);
+		// then
+		expect(result).toEqual({ events: [], ok: [false], error: expect.stringContaining("No element matches") });
+	});
+
 	it("#given a row listed as a checkbox #when a step presses it as a button by name #then the one pressable element with that name is pressed", async () => {
 		// given
 		const source = `${ACT}
