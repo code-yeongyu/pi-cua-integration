@@ -105,6 +105,16 @@ describe("cua_batch", () => {
 		},
 	);
 
+	it("#given the same app as a parameter and in the script #when the batch is sent #then it runs in that app", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_batch", { script: "app Mail; press e1", app: "Mail" });
+		// then
+		expect(calls[0]?.params["app"]).toBe("Mail");
+	});
+
 	it("#given JSON ax_act steps with short or no action names #when the batch runs #then the daemon gets each action by its full name", async () => {
 		// given
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));

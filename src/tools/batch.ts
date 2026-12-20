@@ -131,8 +131,8 @@ function options(params: BatchInput, script: Omit<BatchRequest, "steps"> | undef
 }
 
 function once<T>(name: string, param: T | undefined, line: T | undefined): T | undefined {
-	if (param !== undefined && line !== undefined) {
-		throw new CuaScriptError(`${name} is set both as a parameter and in the script. Nothing was run.`);
+	if (param !== undefined && line !== undefined && JSON.stringify(param) !== JSON.stringify(line)) {
+		throw new CuaScriptError(`${name} is set to different values as a parameter and in the script. Nothing was run.`);
 	}
 	return param ?? line;
 }
