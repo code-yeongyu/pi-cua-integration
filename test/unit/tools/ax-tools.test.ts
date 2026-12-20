@@ -115,6 +115,16 @@ describe("cua_batch", () => {
 		expect(calls[0]?.params["app"]).toBe("Mail");
 	});
 
+	it("#given an id and the app whose tree listed it #when one accessibility action is sent #then the daemon acts in that app", async () => {
+		// given
+		const { daemon, calls } = fakeDaemon(() => ({ steps: [{ ok: true, detail: "Pressed." }] }));
+		const tools = localhostTools(daemon, new ActionGuard());
+		// when
+		await run(tools, "cua_ax_act", { id: "e86", app: "Calendar" });
+		// then
+		expect(calls[0]?.params["app"]).toBe("Calendar");
+	});
+
 	it("#given a shot line in the script and the screenshot parameter left false #when the batch is sent #then it runs and asks for the screenshot", async () => {
 		// given
 		const { daemon, calls } = fakeDaemon(() => ({ steps: [] }));
