@@ -54,7 +54,7 @@ or QEMU for full VMs. No account is required.
 | `cua_scroll`         | Scroll at coordinates                            |
 | `cua_ui_tree`        | List a window's controls and text (macOS host)   |
 | `cua_ax_act`         | Press, set, pick or select by id (macOS host)    |
-| `cua_batch`          | Run a script of up to 32 steps, ending in done   |
+| `cua_batch`          | Run a script of up to 64 steps, ending in done   |
 
 ## Quick recipes
 

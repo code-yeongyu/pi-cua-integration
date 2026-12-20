@@ -115,6 +115,23 @@ describe("cua_batch scripts", () => {
 		]);
 	});
 
+	it("#given a double-click, a semicolon inside bare typed text, and 64 steps #when the script is parsed #then the click goes twice, the text keeps its semicolon, and every step is kept", () => {
+		// given
+		const script = [
+			"double-click 504,185",
+			"type DISCREPANCY: amount mismatch; book 864.50 vs source 846.50",
+			...Array.from({ length: 62 }, () => "key Tab"),
+		].join("; ");
+		// when
+		const parsed = parseScript(script);
+		// then
+		expect(parsed.steps.slice(0, 2)).toEqual([
+			{ do: "click", x: 504, y: 185, button: undefined, clicks: 2, modifiers: undefined },
+			{ do: "type", text: "DISCREPANCY: amount mismatch; book 864.50 vs source 846.50" },
+		]);
+		expect(parsed.steps).toHaveLength(64);
+	});
+
 	it("#given a value led by an apostrophe that no quote closes before a step ends #when the script is parsed #then the apostrophe is typed as text and each step stays its own", () => {
 		// given
 		const script = "type '11:00; key Tab; type '12:00";
@@ -144,7 +161,7 @@ describe("cua_batch scripts", () => {
 		{ case: "an empty name in a reorder", script: "reorder e2 Apple,,Pear" },
 		{ case: "app given twice", script: "app A; app B; press e2" },
 		{ case: "only option lines", script: "app BenchLab; shot" },
-		{ case: "33 steps", script: Array.from({ length: 33 }, () => "press e2").join("; ") },
+		{ case: "65 steps", script: Array.from({ length: 65 }, () => "press e2").join("; ") },
 	])("#given $case #when the script is parsed #then it is refused", ({ script }) => {
 		// when
 		const parsing = () => parseScript(script);

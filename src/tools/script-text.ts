@@ -26,22 +26,30 @@ function closingQuote(text: string, open: number): number {
 	return -1;
 }
 
+/** One step's text, and whether a ";" (not a line break) ended the text before it. */
+export interface Piece {
+	readonly text: string;
+	readonly afterSemicolon: boolean;
+}
+
 /** A script's steps: split at line breaks and at ";" outside quotes, trimmed, blank ones dropped. */
-export function splitSteps(source: string): string[] {
-	const parts: string[] = [];
+export function splitSteps(source: string): Piece[] {
+	const parts: Piece[] = [];
 	let start = 0;
+	let afterSemicolon = false;
 	for (let at = 0; at < source.length; at++) {
 		const char = source[at] ?? "";
 		if ((char === '"' || char === "'") && OPENERS.includes(source[at - 1] ?? " ")) {
 			const close = closingQuote(source, at);
 			at = close < 0 ? at : close;
 		} else if (char === ";" || char === "\n") {
-			parts.push(source.slice(start, at));
+			parts.push({ text: source.slice(start, at).trim(), afterSemicolon });
+			afterSemicolon = char === ";";
 			start = at + 1;
 		}
 	}
-	parts.push(source.slice(start));
-	return parts.map((part) => part.trim()).filter((part) => part !== "");
+	parts.push({ text: source.slice(start).trim(), afterSemicolon });
+	return parts.filter((part) => part.text !== "");
 }
 
 /** Reads one step left to right; every error names the step and says that nothing ran. */

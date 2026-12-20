@@ -12,7 +12,7 @@ from .ax_session import text_param
 from .batch_dialogs import Rule
 from .input_actions import Kind, Point, assert_never
 
-MAX_STEPS: Final = 32
+MAX_STEPS: Final = 64
 WAIT_DEFAULT_MS: Final = 3000
 WAIT_MAX_MS: Final = 15000
 

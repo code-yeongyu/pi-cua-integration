@@ -301,9 +301,9 @@ result = run(test_daemon.${request})
 			raised: "ValueError",
 		},
 		{
-			case: "33 steps",
+			case: "65 steps",
 			target: '{"target_kind": "localhost"}',
-			steps: '[{"do": "type", "text": "a"}] * 33',
+			steps: '[{"do": "type", "text": "a"}] * 65',
 			raised: "ValueError",
 		},
 		{

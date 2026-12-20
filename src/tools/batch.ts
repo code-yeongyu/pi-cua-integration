@@ -19,7 +19,7 @@ export const BatchParams = Type.Object(
 		steps: Type.Optional(
 			Type.Array(BatchStepParam, {
 				minItems: 1,
-				maxItems: 32,
+				maxItems: 64,
 				description: "The steps as JSON objects instead of a script.",
 			}),
 		),
@@ -61,7 +61,7 @@ export type BatchInput = Static<typeof BatchParams>;
 export const DIALOG_ADVICE =
 	"If the task mentions a prompt, permission request, or unsaved-changes question, add `ondialog <answer>` to the batch before it appears.";
 
-const DESCRIPTION = `Run up to 32 steps in one call, in order; it stops at the first that fails or whose check misses, and answers with one line per step, then what changed in the accessibility tree and/or a screenshot. Write the steps as script, one per line or separated by ';':
+const DESCRIPTION = `Run up to 64 steps in one call, in order; it stops at the first that fails or whose check misses, and answers with one line per step, then what changed in the accessibility tree and/or a screenshot. Write the steps as script, one per line or separated by ';':
 set e6 9; pick e8 Medium; press e2   (ids from the accessibility tree; set: a field's text, the pop-up item, on/off, a number)
 focus e4; menu e5; select e30   (keyboard focus, context menu, select a table row)
 press button "Done"; set "Email" a@b.co   (a name in quotes, optionally after a role)

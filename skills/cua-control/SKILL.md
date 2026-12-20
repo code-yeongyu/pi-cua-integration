@@ -102,7 +102,7 @@ cua_batch({ script: "set e2 Grace; pick e4 High; set e3 off; press e6; expect \"
   `wait e3 = "Done" 5s`.
 - Options are lines that are not steps: `app BenchLab` (the app to read),
   `shot` (a screenshot at the end), `ondialog Save` (below) and `done`.
-- At most 32 steps. A script with a mistake is refused before anything
+- At most 64 steps. A script with a mistake is refused before anything
   runs, and the error names the step.
 - A batch that uses the tree answers with the tree's changes; add `shot`
   only when you must see the screen. A batch of pixel steps answers with a

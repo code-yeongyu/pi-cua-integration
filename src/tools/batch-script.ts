@@ -29,7 +29,7 @@ type Line =
 
 type Element = { readonly id: string } | { readonly name: string } | { readonly role: string; readonly name?: string };
 
-const MAX_STEPS = 32;
+const MAX_STEPS = 64;
 const MAX_WAIT_MS = 15_000;
 const MAX_ROWS = 200;
 const MAX_ANSWERS = 8;
@@ -43,6 +43,35 @@ const CLICKS: Readonly<Record<string, number>> = { x1: 1, x2: 2, x3: 3, double: 
 const MODIFIERS: Readonly<Record<string, Modifier>> = { shift: "shift", ctrl: "ctrl", alt: "alt", cmd: "cmd" };
 const VERBS =
 	"press, set, pick, focus, menu, select, reorder, wait, expect, click, move, drag, scroll, type, key; options: app, shot, ondialog, done";
+const ALIASES: Readonly<Record<string, number>> = {
+	"double-click": 2,
+	doubleclick: 2,
+	"triple-click": 3,
+	tripleclick: 3,
+};
+const STARTS = new Set([
+	...VERBS.replace("; options:", ",").split(", "),
+	...Object.keys(ACTIONS),
+	...Object.keys(ALIASES),
+	"screenshot",
+]);
+/** A `type` or `set` step whose value is bare text, which a ";" inside that text would otherwise cut. */
+const BARE_VALUE = /^(?:type\s+(?!["'])|set\s+(?:e\d+|"[^"]*"|\S+)\s+(?!["']))\S/i;
+
+/** Steps as written, with a piece after a ";" that starts no step put back into the bare text value before it. */
+function joinedSteps(source: string): string[] {
+	const steps: string[] = [];
+	for (const { text, afterSemicolon } of splitSteps(source)) {
+		const before = steps.at(-1);
+		const word = text.split(/\s/, 1)[0]?.toLowerCase() ?? "";
+		if (afterSemicolon && before !== undefined && BARE_VALUE.test(before) && !STARTS.has(word)) {
+			steps[steps.length - 1] = `${before}; ${text}`;
+		} else {
+			steps.push(text);
+		}
+	}
+	return steps;
+}
 
 export function parseScript(source: string): Script {
 	const steps: BatchStep[] = [];
@@ -50,7 +79,7 @@ export function parseScript(source: string): Script {
 	let screenshot: boolean | undefined;
 	let onDialog: OnDialog | undefined;
 	let done: string | true | undefined;
-	for (const [index, text] of splitSteps(source).entries()) {
+	for (const [index, text] of joinedSteps(source).entries()) {
 		const clipped = text.length > 40 ? `${text.slice(0, 37)}...` : text;
 		const scan = new Scanner(text, `Script step ${index + 1} (${JSON.stringify(clipped)})`);
 		const line = parseLine(scan);
@@ -102,6 +131,11 @@ function parseLine(scan: Scanner): Line {
 			return { kind: "step", step: check(scan) };
 		case "click":
 			return { kind: "step", step: click(scan) };
+		case "double-click":
+		case "doubleclick":
+		case "triple-click":
+		case "tripleclick":
+			return { kind: "step", step: click(scan, ALIASES[verb]) };
 		case "move":
 			return move(scan);
 		case "drag":
@@ -208,10 +242,10 @@ function move(scan: Scanner): Line {
 	);
 }
 
-function click(scan: Scanner): BatchStep {
+function click(scan: Scanner, times?: number): BatchStep {
 	const point = scan.point("click");
 	let button: MouseButton | undefined;
-	let clicks: number | undefined;
+	let clicks: number | undefined = times;
 	let modifiers: Modifier[] | undefined;
 	while (!scan.atEnd()) {
 		const word = scan.token().toLowerCase();
