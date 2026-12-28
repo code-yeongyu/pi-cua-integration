@@ -8,7 +8,7 @@ import { defineTool, type ToolDefinition } from "../pi/index.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 import type { ActionGuard } from "./action-guard.js";
 import { parseScript } from "./batch-script.js";
-import { BatchStepParam, batchStep, describeStep } from "./batch-steps.js";
+import { batchStep, BatchStepParam, describeStep } from "./batch-steps.js";
 import { type Done, DoneParam, finish } from "./done.js";
 
 export const BatchParams = Type.Object(

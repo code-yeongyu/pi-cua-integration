@@ -7,8 +7,8 @@ import {
 	isCuaConfig,
 	loadConfig,
 	mergeConfigs,
-	PROJECT_CONFIG_RELATIVE_PATH,
 	parseJsonc,
+	PROJECT_CONFIG_RELATIVE_PATH,
 	stripJsonc,
 } from "../../../src/config/load.js";
 

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import piCuaIntegrationExtension from "../../src/index.js";
 
 interface FakePi {
