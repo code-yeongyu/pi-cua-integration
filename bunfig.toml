@@ -1,0 +1,122 @@
+[fmt]
+useTabs = true
+tabWidth = 3
+printWidth = 120
+sortImports = true
+
+[lint]
+plugins = ["./scripts/lint-plugin.mjs"]
+
+[lint.rules]
+# Project errors and the four intentional exceptions to the recommended rules.
+"@typescript-eslint/no-unused-vars" = ["error", { args = "all", ignoreRestSiblings = false, varsIgnorePattern = "^$", argsIgnorePattern = "^_", caughtErrorsIgnorePattern = "^_" }]
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/consistent-type-imports" = ["error", { fixStyle = "inline-type-imports" }]
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/ban-ts-comment" = ["error", { ts-expect-error = true }]
+prefer-const = "error"
+"dot-notation" = "off"
+"unicorn/prefer-node-protocol" = "off"
+no-control-regex = "off"
+"@typescript-eslint/no-empty-object-type" = ["error", { allowInterfaces = "always" }]
+
+# Recommended checks in addition to Bun defaults.
+"no-empty-pattern" = ["error", {allowObjectPatternsAsParameters = false}]
+"@typescript-eslint/no-loss-of-precision" = ["error", {ignoreDecimals = false}]
+"constructor-super" = "error"
+"getter-return" = "error"
+"no-class-assign" = "error"
+"no-const-assign" = "error"
+"no-dupe-args" = "error"
+"no-dupe-keys" = "error"
+"no-func-assign" = "error"
+"no-import-assign" = "error"
+"no-new-native-nonconstructor" = "error"
+"no-obj-calls" = "error"
+"no-setter-return" = "error"
+"no-this-before-super" = "error"
+"no-unreachable" = "error"
+"no-unsafe-negation" = "error"
+"no-with" = "error"
+"@typescript-eslint/no-useless-empty-export" = "error"
+"@typescript-eslint/no-invalid-void-type" = "error"
+"@typescript-eslint/consistent-type-exports" = "error"
+"@typescript-eslint/prefer-optional-chain" = "error"
+"@typescript-eslint/prefer-literal-enum-member" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"@typescript-eslint/adjacent-overload-signatures" = "error"
+"oxc/no-accumulating-spread" = "error"
+"oxc/no-const-enum" = "error"
+"oxc/approx-constant" = "error"
+"oxc/misrefactored-assign-op" = "error"
+"oxc/bad-min-max-func" = "error"
+"array-callback-return" = "error"
+"no-constructor-return" = "error"
+"no-eval" = "error"
+"no-inner-declarations" = ["error", "both", { blockScopedFunctions = "disallow" }]
+"no-label-var" = "error"
+"no-octal-escape" = "error"
+"no-proto" = "error"
+"no-script-url" = "error"
+"no-self-compare" = "error"
+"no-template-curly-in-string" = "error"
+"unicorn/new-for-builtins" = "error"
+"unicorn/no-document-cookie" = "error"
+"unicorn/no-thenable" = "error"
+"default-case-last" = "error"
+"eqeqeq" = "error"
+"no-extra-label" = "error"
+"no-labels" = ["error", {allowLoop = true}]
+"no-lone-blocks" = "error"
+"no-sequences" = ["error", {allowInParentheses = false}]
+"no-undef-init" = "error"
+"no-unneeded-ternary" = "error"
+"no-useless-rename" = "error"
+"prefer-exponentiation-operator" = "error"
+"prefer-numeric-literals" = "error"
+"prefer-regex-literals" = "error"
+"prefer-template" = "error"
+"radix" = "error"
+"strict" = ["error", "never"]
+"unicorn/no-instanceof-array" = "error"
+"unicorn/no-static-only-class" = "error"
+"unicorn/no-useless-switch-case" = "error"
+"unicorn/prefer-array-flat-map" = "error"
+"unicorn/prefer-array-index-of" = "error"
+"unicorn/prefer-date-now" = "error"
+"unicorn/prefer-dom-node-text-content" = "error"
+"unicorn/prefer-math-min-max" = "error"
+"unicorn/prefer-number-properties" = "error"
+"@typescript-eslint/no-use-before-define" = ["error", {functions = false, ignoreTypeReferences = true}]
+"@typescript-eslint/no-redeclare" = "error"
+"@typescript-eslint/no-dupe-class-members" = "error"
+"@typescript-eslint/no-useless-constructor" = "error"
+
+"@typescript-eslint/no-import-type-side-effects" = "error"
+"react/void-dom-elements-no-children" = "error"
+"no-restricted-properties" = [
+	"error",
+	{ object = "Object", property = "hasOwnProperty", message = "Use Object.hasOwn instead." },
+	{ property = "innerText", message = "Use textContent instead." },
+]
+"@typescript-eslint/no-extraneous-class" = ["error", { allowEmpty = true, allowConstructorOnly = true }]
+"@typescript-eslint/no-unused-private-class-members" = "error"
+
+# AST checks implemented by the local plugin.
+"project/no-shadow-builtins" = "error"
+"project/no-copy-accumulator" = "error"
+"project/no-adjacent-regex-spaces" = "error"
+"project/no-super-without-base" = "error"
+"project/use-array-literals" = "error"
+"project/no-empty-negated-class" = "error"
+"project/no-implicit-any-let" = "error"
+"project/no-assign-in-expressions" = "error"
+"project/no-flat-map-identity" = "error"
+"project/no-this-in-static" = "error"
+"project/no-useless-continue" = "error"
+"project/no-useless-string-raw" = "error"
+"project/no-string-case-mismatch" = "error"
+"project/no-dynamic-namespace-import-access" = "error"
+"project/no-void-type-return" = "error"
+"project/use-simple-number-keys" = "error"
+"project/use-arrow-function" = "error"

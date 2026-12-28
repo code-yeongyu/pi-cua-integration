@@ -46,23 +46,23 @@
 		"test": "vitest --run",
 		"test:watch": "vitest",
 		"test:integration": "vitest --run test/integration --passWithNoTests",
-		"typecheck": "tsgo --noEmit",
-		"lint": "biome check .",
-		"lint:fix": "biome check --write .",
-		"check": "tsgo --noEmit && biome check .",
+		"typecheck": "tsc --noEmit",
+		"lint": "bun lint --no-script --max-warnings=0 src test vitest.config.ts scripts/lint-*.mjs && bun fmt --no-script --check src test vitest.config.ts scripts/lint-*.mjs",
+		"lint:fix": "bun lint --no-script --fix --max-warnings=0 src test vitest.config.ts scripts/lint-*.mjs && bun fmt --no-script src test vitest.config.ts scripts/lint-*.mjs",
+		"check": "bun run lint && bun scripts/lint-fixtures.mjs && bun run typecheck",
 		"generate:schema": "node scripts/generate-schema.mjs"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "*"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.14",
-		"@earendil-works/pi-coding-agent": "0.87.1",
-		"@types/node": "26.6.2",
-		"@typescript/native-preview": "7.0.0-dev.20260707.2",
+		"@earendil-works/pi-agent-core": "1.10.0",
+		"@earendil-works/pi-ai": "1.10.0",
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@types/node": "26.6.12",
 		"typebox": "1.3.27",
-		"typescript": "7.0.2",
-		"vitest": "5.0.1"
+		"typescript": "7.1.2",
+		"vitest": "5.1.2"
 	},
 	"engines": {
 		"node": ">=22.19.0"

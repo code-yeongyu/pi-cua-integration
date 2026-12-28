@@ -42,7 +42,7 @@ Both are optional. When neither exists the defaults apply (local mode, Linux XFC
 
 With `background: false`, a click, hover or drag first brings the app whose window is under the pointer to the front, and an accessibility action or a `reorder` batch step the app of the latest tree, as a person's first click would. Set `background: true` while you keep using the Mac yourself: then nothing is brought to the front, and accessibility actions work on windows in the background without taking the focus.
 
-With `observeOnStart` on a macOS host, each run starts with the tree `cua_ui_tree` would list: of the one app with a window that the prompt names as a word of its own (`BenchLab` in "BenchLab is already open"), else of the frontmost window. It is read through `cua_ui_tree`'s own path, so a named app comes to the front first unless `background` is set, and its ids and revision carry on to later calls. It follows the prompt as a custom message (`cua-ui-tree`, not displayed) when it is read within 400 ms, with at most 150 elements and about 3k tokens; otherwise the run starts without it and the model reads the tree itself. At session start the daemon gets that first read ready (its connection, accessibility and a screenshot), waiting at most 3 s. Set `observeOnStart: false` to read the screen only when the model asks.
+With `observeOnStart` on a macOS host, each user-prompted run starts with the tree `cua_ui_tree` would list: of the one app with a window that the prompt names as a word of its own (`BenchLab` in "BenchLab is already open"), else of the frontmost window. It is read through `cua_ui_tree`'s own path, so a named app comes to the front first unless `background` is set, and its ids and revision carry on to later calls. It follows the prompt as a custom message (`cua-ui-tree`, not displayed) when it is read within 400 ms, with at most 150 elements and about 3k tokens; otherwise the run starts without it and the model reads the tree itself. At session start the daemon gets that first read ready (its connection, accessibility and a screenshot), waiting at most 3 s. Set `observeOnStart: false` to read the screen only when the model asks.
 
 ## `cloud`
 
@@ -101,7 +101,7 @@ For each top-level key, project overrides global by **replacing** the correspond
     "confirmDestructive": true,
     // true: the user keeps the front app; nothing is brought forward before input.
     "background": false,
-    // Start each run with the tree of the app the prompt names (macOS host).
+    // Start each user-prompted run with the tree of the app the prompt names (macOS host).
     "observeOnStart": true
   },
 

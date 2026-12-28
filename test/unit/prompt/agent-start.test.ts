@@ -5,8 +5,8 @@ import type { CuaConfig } from "../../../src/config/schema.js";
 import { createCuaClient } from "../../../src/cua/client.js";
 import { CuaDaemonExitError, CuaDaemonRequestTimeoutError, CuaDaemonRpcError } from "../../../src/cua/errors.js";
 import {
-	CUA_SECTION_TAG,
 	createAgentStartHandler,
+	CUA_SECTION_TAG,
 	START_TREE_LINE,
 	START_TREE_TYPE,
 	startTreeTarget,
@@ -44,6 +44,16 @@ function followsSystemPrompt(systemPrompt: string | undefined): boolean {
 }
 
 describe("before_agent_start", () => {
+	it("#given an idle custom message #when it triggers a turn #then no screen is read or attached", async () => {
+		// given
+		const { start, calls } = setup({ config: { mode: "localhost" }, answer: () => TREE });
+		// when
+		const result = await start({ messageType: "custom", systemPrompt: SYSTEM });
+		// then
+		expect(calls).toEqual([]);
+		expect(result).toBeUndefined();
+	});
+
 	it.each([
 		{ background: false, target: { target_kind: "localhost" } },
 		{ background: true, target: { target_kind: "localhost", background: true } },
@@ -56,7 +66,7 @@ describe("before_agent_start", () => {
 				answer: () => TREE,
 			});
 			// when
-			const result = await start({ prompt: PROMPT, systemPrompt: SYSTEM });
+			const result = await start({ messageType: "user", prompt: PROMPT, systemPrompt: SYSTEM });
 			// then
 			expect(calls.map((call) => call.params)).toEqual([
 				{ ...target, named_in: PROMPT, max_nodes: expect.any(Number) },
