@@ -32,6 +32,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ruby .github/check-runners.rb
+          ruby .github/test-publish.rb
           echo "Runner policy passed" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Node ${{ matrix.node }}

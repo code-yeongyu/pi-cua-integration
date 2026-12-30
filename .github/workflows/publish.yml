@@ -155,8 +155,9 @@ jobs:
     env:
       VERSION: ${{ needs.pack.outputs.version }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
+      actions: read
       id-token: write
       contents: read
     steps:
@@ -187,10 +188,12 @@ jobs:
           npm publish package.tgz --ignore-scripts --provenance --access public \
             --dry-run --offline --cache="$RUNNER_TEMP/empty-cache"
 
-      - name: Publish or resume an identical upload
+      - name: Publish or resume npm upload
         if: ${{ !inputs.dry_run && (github.event_name == 'release' || github.event_name == 'workflow_dispatch') }}
+        id: upload
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
@@ -200,16 +203,56 @@ jobs:
           echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > .npmrc
           file=package.tgz
           registry="https://registry.npmjs.org/pi-cua-integration/$VERSION"
-          integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
-          status=$(curl -sS -o registry.json -w '%{http_code}' "$registry")
+          status=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache' -o registry.json -w '%{http_code}' \
+            "$registry?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-before")
           case "$status" in
             404)
-              npm publish package.tgz --ignore-scripts --access public --provenance
-              curl -fsS -o registry.json "$registry"
+              # A job-only retry can start while the previous upload is still propagating.
+              uploaded=false
+              if (( GITHUB_RUN_ATTEMPT > 1 )); then
+                uploaded=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+                  --jq 'any(.jobs[] | select(.name == "publish") | .steps[]?; .name == "Publish or resume npm upload" and .conclusion == "success")')
+              fi
+              if [[ "$uploaded" == false ]]; then
+                npm publish "$file" --ignore-scripts --provenance --access public
+              fi
               ;;
             200) echo "Verifying existing npm version" >> "$GITHUB_STEP_SUMMARY" ;;
             *) echo "::error::npm lookup returned $status"; exit 1 ;;
           esac
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Verify npm integrity
+        if: steps.upload.outputs.status != ''
+        shell: bash
+        env:
+          STATUS: ${{ steps.upload.outputs.status }}
+        run: |
+          file=package.tgz
+          registry="https://registry.npmjs.org/pi-cua-integration/$VERSION"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          deadline=$((SECONDS + 900))
+          delay=10
+          while [[ "$STATUS" != 200 ]]; do
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then
+              echo "::error::The package was uploaded but npm did not show it within 15 minutes. Rerun only the publish job to continue safely."
+              exit 1
+            fi
+            limit=$((remaining < 30 ? remaining : 30))
+            STATUS=$(curl -sS --max-time "$limit" -H 'Cache-Control: no-cache' -o registry.json -w '%{http_code}' \
+              "$registry?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SECONDS") || STATUS=000
+            case "$STATUS" in
+              200) break ;;
+              404|5??|000) ;;
+              *) echo "::error::npm lookup returned $STATUS"; exit 1 ;;
+            esac
+            remaining=$((deadline - SECONDS))
+            if (( remaining > 0 )); then
+              sleep "$((delay < remaining ? delay : remaining))"
+            fi
+            if (( delay < 30 )); then delay=$((delay + 10)); fi
+          done
           test "$(jq -er .dist.integrity registry.json)" = "$integrity" ||
             { echo "::error::Registry integrity differs from the packed package"; exit 1; }
           echo "Verified npm integrity for $VERSION" >> "$GITHUB_STEP_SUMMARY"
