@@ -42,4 +42,4 @@ Bun 1.5.0 is the dev and CI toolchain; keep `package-lock.json` in sync too (npm
 
 ## Release runners
 
-Keep ordinary CI, pull requests, forks and issue events on free GitHub-hosted runners. Only release preparation in this repository may use InstaBox. After three minutes in queue the fallback requests hosted preparation at the same commit. Keep credentials and signing on GitHub. Upload only verified tarballs without checking out or building source. Use manual dispatch with dry run enabled to rehearse offline.
+Keep CI, pull requests, forks and issue events on free GitHub-hosted runners. Only release tests and checks may use InstaBox, with a three-minute hosted fallback. Disable shared caches in release jobs. Build, pack and checksum on GitHub-hosted runners from a fresh checkout of the release SHA. After tests and packing pass, a separate hosted upload job verifies the package and publishes without checkout, installation or build.

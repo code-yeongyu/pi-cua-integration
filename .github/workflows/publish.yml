@@ -24,7 +24,7 @@ env:
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
 jobs:
-  # This check runs beside preparation. Publish never waits for it. A queued
+  # This check runs beside tests. Publish never waits for it. A queued
   # job has no execution timeout and GitHub can only cancel the whole run.
   fallback:
     if: github.repository == 'code-yeongyu/pi-cua-integration' && !inputs.hosted_fallback && github.run_attempt == 1
@@ -33,15 +33,15 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Select the pool from GitHub's preparation start time
+      - name: Select the pool from GitHub's test job start time
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with: &queue
           script: |
             const actions = github.rest.actions
             const run = { ...context.repo, run_id: context.runId }
             const { data } = await actions.listJobsForWorkflowRunAttempt({ ...run, attempt_number: 1 })
-            let job = data.jobs.find(j => j.name === 'prepare')
-            if (!job) throw Error('Missing preparation job')
+            let job = data.jobs.find(j => j.name === 'test')
+            if (!job) throw Error('Missing test job')
             const deadline = Date.parse(job.created_at) + 180000
             if (!Number.isFinite(deadline)) throw Error('Missing queue timestamp')
             const started = () => ['in_progress', 'completed'].includes(job.status) && job.started_at
@@ -54,20 +54,17 @@ jobs:
               }
             }
             if (started() && Date.parse(job.started_at) <= deadline) return
-            if (context.job === 'prepare') throw Error('InstaBox missed the queue deadline')
+            if (context.job === 'test') throw Error('InstaBox missed the queue deadline')
             await actions.createWorkflowDispatch({
               ...context.repo, workflow_id: 'publish.yml', ref: process.env.GITHUB_REF_NAME,
               inputs: { ...context.payload.inputs, expected_sha: context.sha,
                         dry_run: process.env.DRY_RUN, hosted_fallback: 'true' }
             })
-            await core.summary.addRaw('InstaBox missed the three-minute deadline. Dispatched hosted preparation.').write()
+            await core.summary.addRaw('InstaBox missed the three-minute deadline. Dispatched hosted tests.').write()
             await actions.cancelWorkflowRun(run)
 
-  prepare:
+  test:
     if: github.repository == 'code-yeongyu/pi-cua-integration' && (!inputs.expected_sha || inputs.expected_sha == github.sha)
-    outputs:
-      manifest: ${{ steps.pack.outputs.manifest }}
-      artifact: ${{ steps.pack.outputs.artifact }}
     runs-on: ${{ (inputs.hosted_fallback || github.run_attempt > 1) && 'ubuntu-latest' || 'instabox-medium' }}
     permissions:
       contents: read
@@ -78,22 +75,29 @@ jobs:
         if: ${{ !inputs.hosted_fallback && github.run_attempt == 1 }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with: *queue
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Setup Node 22
+      - &node
+        name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: false
           node-version: "22"
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - &bun
+        name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: true
           bun-version: 1.5.0
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Check
@@ -104,6 +108,25 @@ jobs:
 
       - name: Package smoke
         run: npm pack --dry-run
+
+      - name: Test summary
+        if: always()
+        run: echo "Test on ${{ runner.environment == 'self-hosted' && 'InstaBox' || 'GitHub hosted' }} (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  pack:
+    if: github.repository == 'code-yeongyu/pi-cua-integration' && (!inputs.expected_sha || inputs.expected_sha == github.sha)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      manifest: ${{ steps.pack.outputs.manifest }}
+      artifact: ${{ steps.pack.outputs.artifact }}
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
 
       - name: Pack and checksum
         id: pack
@@ -123,12 +146,8 @@ jobs:
           path: ${{ runner.temp }}/npm/
           if-no-files-found: error
 
-      - name: Preparation summary
-        if: always()
-        run: echo "Preparation on ${{ runner.environment == 'self-hosted' && 'InstaBox' || 'GitHub hosted' }} (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
-
   publish:
-    needs: prepare
+    needs: [test, pack]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -137,12 +156,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: ${{ needs.prepare.outputs.artifact }}
+          name: ${{ needs.pack.outputs.artifact }}
 
       - name: Verify the exact package before upload
         shell: bash
         env:
-          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          MANIFEST: ${{ needs.pack.outputs.manifest }}
         run: |
           file=package.tgz
           printf '%s\n' "$MANIFEST" | cmp - SHA256SUMS
