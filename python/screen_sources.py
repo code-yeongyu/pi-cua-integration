@@ -5,12 +5,17 @@ the caller's fit function, and reports that display's origin and span in screen
 points so the caller can map image pixels back. ScreenCaptureKit needs
 pyobjc-framework-ScreenCaptureKit (macOS 14+) and scales on the GPU; mss works
 on any OS and resizes on the CPU. Discovery skips a source whose packages are
-missing.
+missing. The daemon runs these in capture_worker.py, except on Windows, where
+they run in the daemon itself; macOS's screencapture tool is its fallback when
+that worker fails.
 """
 
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
+import tempfile
 import threading
 from collections.abc import Callable
 from typing import Any, ClassVar, Final
@@ -19,6 +24,8 @@ Fit = Callable[[int, int], tuple[int, int]]
 Grab = tuple[Any, tuple[int, int], tuple[int, int]]
 
 _CALLBACK_TIMEOUT_S: Final = 5.0
+_SCREENCAPTURE: Final = "/usr/sbin/screencapture"
+_SCREENCAPTURE_TIMEOUT_S: Final = 10.0
 
 
 class ScreenSourceError(RuntimeError):
@@ -118,6 +125,45 @@ class MssSource:
 		if image.size != size:
 			image = image.resize(size, self._pil.Resampling.BOX)
 		return image, (monitor["left"], monitor["top"]), span
+
+
+class ScreencaptureCliSource:
+	"""macOS's screencapture tool: slower, but a capture that hangs ends with its own process."""
+
+	name: ClassVar[str] = "screencapture"
+
+	def __init__(self) -> None:
+		self._quartz = importlib.import_module("Quartz")
+		self._pil = importlib.import_module("PIL.Image")
+
+	def grab(self, fit: Fit) -> Grab:
+		bounds = self._quartz.CGDisplayBounds(self._quartz.CGMainDisplayID())
+		span = (round(bounds.size.width), round(bounds.size.height))
+		with tempfile.TemporaryDirectory() as folder:
+			path = os.path.join(folder, "screen.jpg")
+			try:
+				subprocess.run(
+					[_SCREENCAPTURE, "-x", "-m", "-t", "jpg", path],
+					check=True,
+					timeout=_SCREENCAPTURE_TIMEOUT_S,
+					stdin=subprocess.DEVNULL,
+					capture_output=True,
+				)
+			except (OSError, subprocess.SubprocessError) as error:
+				raise ScreenSourceError(f"screencapture failed: {error}") from error
+			with self._pil.open(path) as shot:
+				image = shot.convert("RGB").resize(fit(*span), self._pil.Resampling.BOX)
+		return image, (0, 0), span
+
+
+def screencapture_cli() -> tuple[ScreencaptureCliSource | None, str]:
+	"""The screencapture tool as a source, or None and why it cannot run here."""
+	if not os.access(_SCREENCAPTURE, os.X_OK):
+		return None, f"screencapture: {_SCREENCAPTURE} is not here"
+	try:
+		return ScreencaptureCliSource(), ""
+	except ImportError as error:
+		return None, f"screencapture: {type(error).__name__}: {error}"
 
 
 def discover_local_sources() -> tuple[list[ScreenCaptureKitSource | MssSource], list[str]]:

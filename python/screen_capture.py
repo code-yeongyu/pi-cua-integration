@@ -5,7 +5,7 @@ resizes it again server-side, and carries a Geometry that maps each image pixel
 back to the target's own coordinates (screen points on the host).
 
 Localhost frames always show the main display, the one at the global origin
-(0, 0): the in-process sources from screen_sources.py are tried fastest first,
+(0, 0): the daemon's sources (capture_worker.discover) are tried in order,
 and cua's own screenshot is the last resort. Sandbox frames come from cua, as
 JPEG when the sandbox can encode it.
 """
