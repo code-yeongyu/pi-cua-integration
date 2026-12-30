@@ -39,3 +39,7 @@ Bun 1.5.0 is the dev and CI toolchain; keep `package-lock.json` in sync too (npm
 - `src/prompt/` — What a run starts with (`before_agent_start`): the cua system prompt section and the screen's tree
 - `src/skills/` — Skill metadata, paths returned from `resources_discover`
 - `src/index.ts` — Extension factory `export default function (pi: ExtensionAPI): void`
+
+## Release runners
+
+Keep CI, pull requests, forks and issue events on free GitHub-hosted runners. Only release tests and checks may use InstaBox, with a three-minute hosted fallback. Disable shared caches in release jobs. Build, pack and checksum on GitHub-hosted runners from a fresh checkout of the release SHA. After tests and packing pass, a separate hosted upload job verifies the package and publishes without checkout, installation or build.

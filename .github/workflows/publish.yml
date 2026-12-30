@@ -4,31 +4,100 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Rehearse the upload offline without publishing
+        type: boolean
+        default: true
+      hosted_fallback:
+        description: Use GitHub after the InstaBox queue deadline
+        type: boolean
+        default: false
+      expected_sha:
+        description: Commit pinned by the queue fallback
+        type: string
 
 permissions:
   contents: read
-  id-token: write
+
+env:
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  # This check runs beside tests. Publish never waits for it. A queued
+  # job has no execution timeout and GitHub can only cancel the whole run.
+  fallback:
+    if: github.repository == 'code-yeongyu/pi-cua-integration' && !inputs.hosted_fallback && github.run_attempt == 1
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Select the pool from GitHub's test job start time
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with: &queue
+          script: |
+            const actions = github.rest.actions
+            const run = { ...context.repo, run_id: context.runId }
+            const { data } = await actions.listJobsForWorkflowRunAttempt({ ...run, attempt_number: 1 })
+            let job = data.jobs.find(j => j.name === 'test')
+            if (!job) throw Error('Missing test job')
+            const deadline = Date.parse(job.created_at) + 180000
+            if (!Number.isFinite(deadline)) throw Error('Missing queue timestamp')
+            const started = () => ['in_progress', 'completed'].includes(job.status) && job.started_at
+            // Both jobs compare the same server timestamps, even if both start late.
+            if (context.job === 'fallback') {
+              for (const delay of [10000, 20000, 40000, 110000]) {
+                if (started() || Date.now() >= deadline) break
+                await new Promise(resolve => setTimeout(resolve, Math.min(delay, deadline - Date.now())))
+                job = (await actions.getJobForWorkflowRun({ ...context.repo, job_id: job.id })).data
+              }
+            }
+            if (started() && Date.parse(job.started_at) <= deadline) return
+            if (context.job === 'test') throw Error('InstaBox missed the queue deadline')
+            await actions.createWorkflowDispatch({
+              ...context.repo, workflow_id: 'publish.yml', ref: process.env.GITHUB_REF_NAME,
+              inputs: { ...context.payload.inputs, expected_sha: context.sha,
+                        dry_run: process.env.DRY_RUN, hosted_fallback: 'true' }
+            })
+            await core.summary.addRaw('InstaBox missed the three-minute deadline. Dispatched hosted tests.').write()
+            await actions.cancelWorkflowRun(run)
+
+  test:
+    if: github.repository == 'code-yeongyu/pi-cua-integration' && (!inputs.expected_sha || inputs.expected_sha == github.sha)
+    runs-on: ${{ (inputs.hosted_fallback || github.run_attempt > 1) && 'ubuntu-latest' || 'instabox-medium' }}
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node 22
-        uses: actions/setup-node@v7
+      - name: Reject a late InstaBox assignment before checkout
+        if: ${{ !inputs.hosted_fallback && github.run_attempt == 1 }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with: *queue
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - &node
+        name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
           node-version: "22"
-          registry-url: https://registry.npmjs.org
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - &bun
+        name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: true
           bun-version: 1.5.0
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Check
@@ -40,12 +109,150 @@ jobs:
       - name: Package smoke
         run: npm pack --dry-run
 
-      - name: Publish to npm
+      - name: Test summary
+        if: always()
+        run: echo "Test on ${{ runner.environment == 'self-hosted' && 'InstaBox' || 'GitHub hosted' }} (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  pack:
+    if: github.repository == 'code-yeongyu/pi-cua-integration' && (!inputs.expected_sha || inputs.expected_sha == github.sha)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      manifest: ${{ steps.pack.outputs.manifest }}
+      artifact: ${{ steps.pack.outputs.artifact }}
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - name: Read release version
+        id: source
+        run: jq -er '.version | select(type == "string" and length > 0) | "version=\(.)"' package.json >> "$GITHUB_OUTPUT"
+      - *install
+
+      - name: Pack and checksum
+        id: pack
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm"
+          npm pack --pack-destination "$RUNNER_TEMP/npm"
+          cd "$RUNNER_TEMP/npm"
+          mv ./*.tgz package.tgz
+          sha256sum package.tgz > SHA256SUMS
+          echo "manifest=$(cat SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          echo "artifact=npm-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.pack.outputs.artifact }}
+          path: ${{ runner.temp }}/npm/
+          if-no-files-found: error
+
+  publish:
+    needs: [test, pack]
+    env:
+      VERSION: ${{ needs.pack.outputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.pack.outputs.artifact }}
+
+      - name: Verify the exact package before upload
+        shell: bash
+        env:
+          MANIFEST: ${{ needs.pack.outputs.manifest }}
+        run: |
+          file=package.tgz
+          printf '%s\n' "$MANIFEST" | cmp - SHA256SUMS
+          test "$(sha256sum "$file")" = "$MANIFEST"
+          tar -xOf "$file" package/package.json |
+            jq -se --arg v "$VERSION" 'length == 1 and .[0].name == "pi-cua-integration" and .[0].version == $v'
+          # Use Node 24 and its OIDC-capable npm from the hosted image.
+          node_bin=$(find "$RUNNER_TOOL_CACHE/node" -path '*/24.*/x64/bin' -type d | sort -V | tail -1)
+          test -x "$node_bin/npm"
+          echo "$node_bin" >> "$GITHUB_PATH"
+
+      - name: Rehearse upload offline
+        if: inputs.dry_run
+        shell: bash
+        run: |
+          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          npm publish package.tgz --ignore-scripts --provenance --access public \
+            --dry-run --offline --cache="$RUNNER_TEMP/empty-cache"
+
+      - name: Publish or resume npm upload
+        if: ${{ !inputs.dry_run && (github.event_name == 'release' || github.event_name == 'workflow_dispatch') }}
+        id: upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
             echo "NODE_AUTH_TOKEN is not configured; skipping npm publish."
             exit 0
           fi
-          npm publish --access public --provenance
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > .npmrc
+          file=package.tgz
+          registry="https://registry.npmjs.org/pi-cua-integration/$VERSION"
+          status=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache' -o registry.json -w '%{http_code}' \
+            "$registry?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-before")
+          case "$status" in
+            404)
+              # A job-only retry can start while the previous upload is still propagating.
+              uploaded=false
+              if (( GITHUB_RUN_ATTEMPT > 1 )); then
+                uploaded=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+                  --jq 'any(.jobs[] | select(.name == "publish") | .steps[]?; .name == "Publish or resume npm upload" and .conclusion == "success")')
+              fi
+              if [[ "$uploaded" == false ]]; then
+                npm publish "$file" --ignore-scripts --provenance --access public
+              fi
+              ;;
+            200) echo "Verifying existing npm version" >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::npm lookup returned $status"; exit 1 ;;
+          esac
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Verify npm integrity
+        if: steps.upload.outputs.status != ''
+        shell: bash
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+          STATUS: ${{ steps.upload.outputs.status }}
+        run: |
+          file=package.tgz
+          registry="https://registry.npmjs.org/pi-cua-integration/$VERSION"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          deadline=$((SECONDS + 900))
+          delay=10
+          while [[ "$STATUS" != 200 ]]; do
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then
+              echo "::error::The package was uploaded but npm did not show it within 15 minutes. Rerun only the publish job to continue safely."
+              exit 1
+            fi
+            limit=$((remaining < 30 ? remaining : 30))
+            STATUS=$(curl -sS --max-time "$limit" -H 'Cache-Control: no-cache' -o registry.json -w '%{http_code}' \
+              "$registry?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SECONDS") || STATUS=000
+            case "$STATUS" in
+              200) break ;;
+              404|5??|000) ;;
+              *) echo "::error::npm lookup returned $STATUS"; exit 1 ;;
+            esac
+            remaining=$((deadline - SECONDS))
+            if (( remaining > 0 )); then
+              sleep "$((delay < remaining ? delay : remaining))"
+            fi
+            if (( delay < 30 )); then delay=$((delay + 10)); fi
+          done
+          test "$(jq -er .dist.integrity registry.json)" = "$integrity" ||
+            { echo "::error::Registry integrity differs from the packed package"; exit 1; }
+          echo "Verified npm integrity for $VERSION" >> "$GITHUB_STEP_SUMMARY"
