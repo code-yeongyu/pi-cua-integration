@@ -39,3 +39,7 @@ Bun 1.5.0 is the dev and CI toolchain; keep `package-lock.json` in sync too (npm
 - `src/prompt/` — What a run starts with (`before_agent_start`): the cua system prompt section and the screen's tree
 - `src/skills/` — Skill metadata, paths returned from `resources_discover`
 - `src/index.ts` — Extension factory `export default function (pi: ExtensionAPI): void`
+
+## Release runners
+
+Keep ordinary CI, pull requests, forks and issue events on free GitHub-hosted runners. Only release preparation in this repository may use InstaBox. After three minutes in queue the fallback requests hosted preparation at the same commit. Keep credentials and signing on GitHub. Upload only verified tarballs without checking out or building source. Use manual dispatch with dry run enabled to rehearse offline.
