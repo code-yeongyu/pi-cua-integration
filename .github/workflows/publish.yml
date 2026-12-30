@@ -120,12 +120,16 @@ jobs:
       contents: read
     timeout-minutes: 15
     outputs:
+      version: ${{ steps.source.outputs.version }}
       manifest: ${{ steps.pack.outputs.manifest }}
       artifact: ${{ steps.pack.outputs.artifact }}
     steps:
       - *checkout
       - *node
       - *bun
+      - name: Read release version
+        id: source
+        run: jq -er '.version | select(type == "string" and length > 0) | "version=\(.)"' package.json >> "$GITHUB_OUTPUT"
       - *install
 
       - name: Pack and checksum
@@ -148,6 +152,8 @@ jobs:
 
   publish:
     needs: [test, pack]
+    env:
+      VERSION: ${{ needs.pack.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -166,10 +172,8 @@ jobs:
           file=package.tgz
           printf '%s\n' "$MANIFEST" | cmp - SHA256SUMS
           test "$(sha256sum "$file")" = "$MANIFEST"
-          tar -xOf "$file" package/package.json > metadata.json
-          jq -e '.name == "pi-cua-integration"' metadata.json
-          version=$(jq -er .version metadata.json)
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          tar -xOf "$file" package/package.json |
+            jq -se --arg v "$VERSION" 'length == 1 and .[0].name == "pi-cua-integration" and .[0].version == $v'
           # Use Node 24 and its OIDC-capable npm from the hosted image.
           node_bin=$(find "$RUNNER_TOOL_CACHE/node" -path '*/24.*/x64/bin' -type d | sort -V | tail -1)
           test -x "$node_bin/npm"
@@ -193,20 +197,19 @@ jobs:
             echo "NODE_AUTH_TOKEN is not configured; skipping npm publish."
             exit 0
           fi
-          # Check once here because a failed-job retry reuses the prepared artifact.
-          status=$(curl -sS -o registry.json -w '%{http_code}' "https://registry.npmjs.org/pi-cua-integration/$VERSION")
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > .npmrc
+          file=package.tgz
+          registry="https://registry.npmjs.org/pi-cua-integration/$VERSION"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          status=$(curl -sS -o registry.json -w '%{http_code}' "$registry")
           case "$status" in
-            200)
-              integrity="sha512-$(openssl dgst -sha512 -binary package.tgz | openssl base64 -A)"
-              test "$(jq -er .dist.integrity registry.json)" = "$integrity" ||
-                { echo "::error::Existing version has different contents"; exit 1; }
-              echo "Identical version already on npm" >> "$GITHUB_STEP_SUMMARY"
-              ;;
             404)
-              if [[ -n "$NODE_AUTH_TOKEN" ]]; then
-                echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > .npmrc
-              fi
               npm publish package.tgz --ignore-scripts --access public --provenance
+              curl -fsS -o registry.json "$registry"
               ;;
+            200) echo "Verifying existing npm version" >> "$GITHUB_STEP_SUMMARY" ;;
             *) echo "::error::npm lookup returned $status"; exit 1 ;;
           esac
+          test "$(jq -er .dist.integrity registry.json)" = "$integrity" ||
+            { echo "::error::Registry integrity differs from the packed package"; exit 1; }
+          echo "Verified npm integrity for $VERSION" >> "$GITHUB_STEP_SUMMARY"
