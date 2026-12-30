@@ -23,7 +23,7 @@ and shell command happens on the real OS.
   "localhost": {
     "confirmDestructive": true,
     "background": false,  // true while you keep using the Mac yourself
-    "observeOnStart": true // each run starts with the tree of the app the prompt names
+    "observeOnStart": false // true: each run starts with the tree of the app the prompt names, bringing it to the front
   }
 }
 ```

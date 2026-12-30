@@ -39,7 +39,8 @@ describe("normalizeConfig", () => {
 	});
 
 	it.each([
-		{ config: { mode: "localhost" as const }, observeOnStart: true },
+		{ config: { mode: "localhost" as const }, observeOnStart: false },
+		{ config: { mode: "localhost" as const, localhost: { observeOnStart: true } }, observeOnStart: true },
 		{ config: { mode: "local" as const }, observeOnStart: false },
 		{ config: { mode: "cloud" as const }, observeOnStart: false },
 		{ config: { mode: "localhost" as const, localhost: { observeOnStart: false } }, observeOnStart: false },

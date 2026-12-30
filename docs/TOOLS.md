@@ -128,7 +128,7 @@ cua_scroll({
 
 ### `cua_ui_tree`
 
-In localhost mode on macOS a run usually starts with this tree already attached after the prompt, read for the app the prompt names (`localhost.observeOnStart`, see [CONFIG.md](CONFIG.md#localhost)); the model calls `cua_ui_tree` when that tree is missing or stale. While `cua_batch` is active, a `<cua_tools>` section also goes after the system prompt, a custom `--system-prompt` included: one `cua_batch` script per screen, no text between calls, finish in the last batch with `expect` checks and `done <final reply>` (a final word the instructions ask for, such as `DONE`, goes there), and on the macOS host an `ondialog <answer>` line in the batch before a prompt, permission request or unsaved-changes question the task mentions.
+With `localhost.observeOnStart` on, a run on macOS starts with this tree already attached after the prompt, read for the app the prompt names (`localhost.observeOnStart`, see [CONFIG.md](CONFIG.md#localhost)); the model calls `cua_ui_tree` when that tree is missing or stale. While `cua_batch` is active, a `<cua_tools>` section also goes after the system prompt, a custom `--system-prompt` included: one `cua_batch` script per screen, no text between calls, finish in the last batch with `expect` checks and `done <final reply>` (a final word the instructions ask for, such as `DONE`, goes there), and on the macOS host an `ondialog <answer>` line in the batch before a prompt, permission request or unsaved-changes question the task mentions.
 
 ```jsonc
 cua_ui_tree({

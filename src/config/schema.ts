@@ -95,7 +95,7 @@ export const LocalhostConfigSchema = Type.Object(
 		observeOnStart: Type.Optional(
 			Type.Boolean({
 				description:
-					"When true, each run on a macOS host starts with the accessibility tree that cua_ui_tree would list for the one app with a window the prompt names (else the frontmost window), so the model need not ask for it first. Default true in localhost mode.",
+					"When true, each run on a macOS host starts with the accessibility tree that cua_ui_tree would list for the one app with a window the prompt names (else the frontmost window), so the model need not ask for it first. A named app comes to the front first unless background is set, so turn it on only on a desktop nobody is using, such as a test VM. Default false.",
 			}),
 		),
 	},
